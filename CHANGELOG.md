@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.9.3
+
+- Fix padded uint16 LZW TIFF tile import for lossless and calibrated-lossy
+  encoding, including streaming reads and stored pyramid levels;
+- Cover tiled uint8/uint16 input across byte orders, compression methods and
+  horizontal prediction; reject truncated tile payloads while preserving
+  existing output files;
+- Split the Rust codec, file API and CLI into focused implementation modules,
+  with unit tests beside their implementations;
+- Consolidate implementation documentation and add architecture, build and
+  contribution guides; document uint8/uint16 support across the integrations.
+
 ## 0.9.2
 
 - Replace positional-only CLI parsing with command-specific help, version output,
