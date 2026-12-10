@@ -19,11 +19,16 @@ if(WIN32)
 else()
     set(RUST_LIBRARY "${RUST_TARGET}/release/libradelta_native.a")
 endif()
-file(GLOB RUST_SOURCES CONFIGURE_DEPENDS "${RADELTA_ROOT}/native/src/*.rs")
+# Recurse: the library's modules live in subdirectories such as codec/ and file_api/.
+file(GLOB_RECURSE RUST_SOURCES CONFIGURE_DEPENDS "${RADELTA_ROOT}/native/src/*.rs")
 add_custom_command(OUTPUT "${RUST_LIBRARY}"
     COMMAND "${CARGO_EXECUTABLE}" build --release --locked --lib
         --manifest-path "${RADELTA_ROOT}/native/Cargo.toml" --target-dir "${RUST_TARGET}"
+    # Cargo leaves the library untouched when only CLI sources changed; mark it
+    # current so later builds do not rerun cargo every time.
+    COMMAND "${CMAKE_COMMAND}" -E touch "${RUST_LIBRARY}"
     DEPENDS ${RUST_SOURCES} "${RADELTA_ROOT}/native/Cargo.toml" "${RADELTA_ROOT}/native/Cargo.lock"
+        "${RADELTA_ROOT}/rust-toolchain.toml"
     WORKING_DIRECTORY "${RADELTA_ROOT}" VERBATIM)
 add_custom_target(radelta_codec DEPENDS "${RUST_LIBRARY}")
 add_library(H5Zradelta MODULE src/H5Zradelta.c)
