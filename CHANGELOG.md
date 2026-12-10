@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.4
+
+- Catch internal panics in every C API function and report them as
+  `RADELTA_CODEC_ERROR`, instead of aborting host processes such as Fiji or
+  Python; file-API calls record the panic as the last error, and a streaming
+  writer that panics stays failed and never publishes partial output;
+- Rebuild the HDF5 filter's codec library when Rust sources in subdirectories
+  change, so incremental CMake builds no longer link a stale codec.
+
 ## 0.9.3
 
 - Fix padded uint16 LZW TIFF tile import for lossless and calibrated-lossy
@@ -54,6 +63,23 @@
   number of preserved pyramid images and selectable resolutions;
 - Resaving a reduced-resolution view produces a standalone image with its
   scaled calibration.
+
+## 0.8.8
+
+- Preserve uint16 single-sample SubIFD resolution pyramids, including nested
+  levels, when converting TIFF input; each level is stored losslessly and
+  restored beneath its parent plane on decode;
+- Pyramid levels count towards the metadata limit; unsupported SubIFD layouts
+  are rejected rather than silently dropped.
+
+## 0.8.7
+
+- Raise the decoded-data cache budget from 256 MiB to 2 GiB per open file.
+
+## 0.8.6
+
+- Fix TIFF export of ImageJ metadata when its stored byte order differs from
+  the exported file's byte order.
 
 ## 0.8.5
 

@@ -26,6 +26,13 @@ RADELTA_IO_ERROR         = -3
 
 Detailed file-API errors can be retrieved with `radelta_file_last_error`.
 
+No function lets a Rust panic escape into the caller, which would otherwise
+abort the host process. An internal panic is caught at the C boundary and
+reported as `RADELTA_CODEC_ERROR`; functions without a status result return
+normally. File-API functions also record the panic as the thread's last error,
+beginning `unexpected internal error (panic) in` and naming the function. A
+panic indicates a bug in Radelta, so please report it with that message.
+
 ## In-memory lossless compression
 
 `radelta_compress_u16` accepts contiguous `Z,Y,X` uint16 data. A convenient allocation pattern is to call it once with `output == NULL` to obtain the required encoded size, allocate a buffer, and call it again.
@@ -163,7 +170,8 @@ The streaming writer overlaps feeding planes with background compression and
 ordered output, using the shared Rayon pool and a bounded working set selected
 from `memory_mib`. Plane data are copied before a write call returns. A codec
 error can surface on a later write or at finish; always check finish. Errors
-from queued compression or output leave the writer failed and prevent publish.
+from queued compression or output, and internal panics caught during a writer
+call, leave the writer failed and prevent publish.
 Close joins every queued task before removing unfinished output.
 
 Rust callers can use `RadeltaStreamWriter::create_lossless` or `create_lossy`,

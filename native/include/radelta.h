@@ -8,6 +8,8 @@
 extern "C" {
 #endif
 
+/* Status codes. Internal panics are caught and reported as
+ * RADELTA_CODEC_ERROR; they never unwind into the caller. */
 enum {
     RADELTA_OK = 0,
     RADELTA_BUFFER_TOO_SMALL = 1,

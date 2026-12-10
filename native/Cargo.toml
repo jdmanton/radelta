@@ -1,8 +1,8 @@
 [package]
 name = "radelta"
-version = "0.9.3"
+version = "0.9.4"
 edition = "2021"
-description = "High-throughput lossless and calibrated-lossy uint16 multidimensional image codec"
+description = "High-throughput lossless and calibrated-lossy uint8/uint16 multidimensional image codec"
 license = "BSD-3-Clause"
 readme = "README.md"
 

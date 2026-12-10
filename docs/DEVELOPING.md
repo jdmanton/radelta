@@ -137,6 +137,12 @@ behaviour, memory ownership, format fields and limits where users or callers
 need them. Keep user documentation focused on supported operations and actual
 requirements.
 
+When adding a C entry point, declare it in
+[`radelta.h`](../native/include/radelta.h) and route its whole body through a
+panic guard: `ffi_guard` in `ffi.rs`, or `guard`, `guard_void` or
+`writer_guard` in `file_api/ffi.rs`. A unit test checks every exported function
+and its expected count, so update that count too.
+
 Run the checks relevant to a change. Pixel tests should compare against an
 independent reference, exercise dimensions and boundaries, and check failure
 handling. File-writing tests should cover source aliases, incomplete writes and

@@ -31,8 +31,8 @@ use the types and functions re-exported at the crate root.
 | [`file_api/cache.rs`](../native/src/file_api/cache.rs) | Adaptive decoded-data retention |
 | [`file_api/reader.rs`](../native/src/file_api/reader.rs) | Single-plane, batch and owned-unit reads |
 | [`file_api/writer.rs`](../native/src/file_api/writer.rs) | Streaming encode queue, chunk writes and publication |
-| [`file_api/ffi.rs`](../native/src/file_api/ffi.rs) | File and streaming-writer C ABI |
-| [`ffi.rs`](../native/src/ffi.rs) | In-memory C ABI |
+| [`file_api/ffi.rs`](../native/src/file_api/ffi.rs) | File and streaming-writer C ABI, last-error reporting |
+| [`ffi.rs`](../native/src/ffi.rs) | In-memory C ABI and the panic guard used by every exported function |
 | [`metadata.rs`](../native/src/metadata.rs) | Application metadata storage |
 | [`main.rs`](../native/src/main.rs) | CLI startup, reporting flags and worker-pool selection |
 | [`cli/mod.rs`](../native/src/cli/mod.rs) | Command dispatch |
