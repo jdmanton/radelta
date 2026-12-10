@@ -220,6 +220,12 @@ impl RadeltaStreamWriter {
     pub fn raw_bytes_written(&self) -> usize {
         self.raw_bytes
     }
+    /// Record an error that leaves the writer unusable, such as a panic caught
+    /// at the C boundary. Later writes and `finish` return the first recorded
+    /// error, so a partly written stream is never published.
+    pub(super) fn mark_failed(&mut self, error: &str) {
+        self.failed.get_or_insert_with(|| error.to_owned());
+    }
     pub fn set_metadata(&mut self, bytes: Vec<u8>) -> std::result::Result<(), String> {
         if self.finished {
             return Err("Radelta writer has already been finished".into());

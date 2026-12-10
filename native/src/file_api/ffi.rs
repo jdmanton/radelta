@@ -24,6 +24,46 @@ pub struct RadeltaWriterHandle {
     writer: RadeltaStreamWriter,
 }
 
+fn panic_error(function: &str, message: &str) -> String {
+    format!("unexpected internal error (panic) in {function}: {message}")
+}
+
+/// Guard an exported file-API function: a panic is recorded as the thread's
+/// last error and reported as `RADELTA_CODEC_ERROR` instead of aborting.
+fn guard(function: &str, body: impl FnOnce() -> i32) -> i32 {
+    crate::ffi::catch_panic(body).unwrap_or_else(|message| {
+        set_last_error(panic_error(function, &message));
+        RADELTA_CODEC_ERROR
+    })
+}
+
+/// Guard an exported function with no status result (handle release).
+fn guard_void(function: &str, body: impl FnOnce()) {
+    if let Err(message) = crate::ffi::catch_panic(body) {
+        set_last_error(panic_error(function, &message));
+    }
+}
+
+/// Guard an exported writer function. After a panic the writer's state is
+/// unknown, so it is marked failed: later writes and `finish` return the
+/// recorded error, and the output is never published.
+fn writer_guard(
+    handle: *mut RadeltaWriterHandle,
+    function: &str,
+    body: impl FnOnce() -> i32,
+) -> i32 {
+    crate::ffi::catch_panic(body).unwrap_or_else(|message| {
+        let error = panic_error(function, &message);
+        if !handle.is_null() {
+            // SAFETY: the caller passed a live handle; the panicked body no
+            // longer borrows it, and marking failure only replaces one field.
+            let _ = crate::ffi::catch_panic(|| unsafe { (*handle).writer.mark_failed(&error) });
+        }
+        set_last_error(error);
+        RADELTA_CODEC_ERROR
+    })
+}
+
 /// Open a Radelta file for random plane access.
 ///
 /// # Safety
@@ -35,31 +75,29 @@ pub unsafe extern "C" fn radelta_file_open(
     path_utf8: *const c_char,
     out_handle: *mut *mut RadeltaFileHandle,
 ) -> i32 {
-    if path_utf8.is_null() || out_handle.is_null() {
-        return RADELTA_INVALID_ARGUMENT;
-    }
-    *out_handle = ptr::null_mut();
-    let path = match CStr::from_ptr(path_utf8).to_str() {
-        Ok(s) => PathBuf::from(s),
-        Err(_) => {
-            set_last_error("Radelta path is not valid UTF-8");
+    guard("radelta_file_open", || {
+        if path_utf8.is_null() || out_handle.is_null() {
             return RADELTA_INVALID_ARGUMENT;
         }
-    };
-    match std::panic::catch_unwind(|| open_impl(path)) {
-        Ok(Ok(handle)) => {
-            *out_handle = Box::into_raw(Box::new(handle));
-            RADELTA_OK
+        *out_handle = ptr::null_mut();
+        let path = match CStr::from_ptr(path_utf8).to_str() {
+            Ok(s) => PathBuf::from(s),
+            Err(_) => {
+                set_last_error("Radelta path is not valid UTF-8");
+                return RADELTA_INVALID_ARGUMENT;
+            }
+        };
+        match open_impl(path) {
+            Ok(handle) => {
+                *out_handle = Box::into_raw(Box::new(handle));
+                RADELTA_OK
+            }
+            Err(e) => {
+                set_last_error(e);
+                RADELTA_IO_ERROR
+            }
         }
-        Ok(Err(e)) => {
-            set_last_error(e);
-            RADELTA_IO_ERROR
-        }
-        Err(_) => {
-            set_last_error("unexpected panic while opening Radelta file");
-            RADELTA_CODEC_ERROR
-        }
-    }
+    })
 }
 
 /// Close a file handle returned by [`radelta_file_open`].
@@ -69,9 +107,11 @@ pub unsafe extern "C" fn radelta_file_open(
 /// it must not be used again after this call.
 #[no_mangle]
 pub unsafe extern "C" fn radelta_file_close(handle: *mut RadeltaFileHandle) {
-    if !handle.is_null() {
-        drop(Box::from_raw(handle));
-    }
+    guard_void("radelta_file_close", || {
+        if !handle.is_null() {
+            drop(Box::from_raw(handle));
+        }
+    })
 }
 
 /// Query shape, format and flags for an open Radelta file.
@@ -83,11 +123,13 @@ pub unsafe extern "C" fn radelta_file_get_info(
     handle: *const RadeltaFileHandle,
     out_info: *mut RadeltaFileInfo,
 ) -> i32 {
-    if handle.is_null() || out_info.is_null() {
-        return RADELTA_INVALID_ARGUMENT;
-    }
-    *out_info = (*handle).info();
-    RADELTA_OK
+    guard("radelta_file_get_info", || {
+        if handle.is_null() || out_info.is_null() {
+            return RADELTA_INVALID_ARGUMENT;
+        }
+        *out_info = (*handle).info();
+        RADELTA_OK
+    })
 }
 
 /// Set the decoded retention budget. Zero selects a single-entry cache.
@@ -99,19 +141,21 @@ pub unsafe extern "C" fn radelta_file_set_cache_limit(
     handle: *const RadeltaFileHandle,
     max_bytes: u64,
 ) -> i32 {
-    if handle.is_null() {
-        return RADELTA_INVALID_ARGUMENT;
-    }
-    let Ok(bytes) = usize::try_from(max_bytes) else {
-        return RADELTA_INVALID_ARGUMENT;
-    };
-    match (&*handle).set_cache_limit(bytes) {
-        Ok(()) => RADELTA_OK,
-        Err(e) => {
-            set_last_error(e);
-            RADELTA_CODEC_ERROR
+    guard("radelta_file_set_cache_limit", || {
+        if handle.is_null() {
+            return RADELTA_INVALID_ARGUMENT;
         }
-    }
+        let Ok(bytes) = usize::try_from(max_bytes) else {
+            return RADELTA_INVALID_ARGUMENT;
+        };
+        match (&*handle).set_cache_limit(bytes) {
+            Ok(()) => RADELTA_OK,
+            Err(e) => {
+                set_last_error(e);
+                RADELTA_CODEC_ERROR
+            }
+        }
+    })
 }
 
 /// Read one TCZ plane from an open Radelta file.
@@ -128,28 +172,30 @@ pub unsafe extern "C" fn radelta_file_read_plane_u16(
     output: *mut u16,
     output_capacity_voxels: u64,
 ) -> i32 {
-    if handle.is_null() || output.is_null() {
-        return RADELTA_INVALID_ARGUMENT;
-    }
-    let h = &*handle;
-    let plane = match h.dims.x.checked_mul(h.dims.y) {
-        Some(v) => v,
-        None => {
-            set_last_error("plane size overflow");
-            return RADELTA_CODEC_ERROR;
+    guard("radelta_file_read_plane_u16", || {
+        if handle.is_null() || output.is_null() {
+            return RADELTA_INVALID_ARGUMENT;
         }
-    };
-    if output_capacity_voxels < plane as u64 {
-        return RADELTA_INVALID_ARGUMENT;
-    }
-    let out = std::slice::from_raw_parts_mut(output, plane);
-    match h.read_plane(t as usize, c as usize, z as usize, out) {
-        Ok(()) => RADELTA_OK,
-        Err(e) => {
-            set_last_error(e);
-            RADELTA_CODEC_ERROR
+        let h = &*handle;
+        let plane = match h.dims.x.checked_mul(h.dims.y) {
+            Some(v) => v,
+            None => {
+                set_last_error("plane size overflow");
+                return RADELTA_CODEC_ERROR;
+            }
+        };
+        if output_capacity_voxels < plane as u64 {
+            return RADELTA_INVALID_ARGUMENT;
         }
-    }
+        let out = std::slice::from_raw_parts_mut(output, plane);
+        match h.read_plane(t as usize, c as usize, z as usize, out) {
+            Ok(()) => RADELTA_OK,
+            Err(e) => {
+                set_last_error(e);
+                RADELTA_CODEC_ERROR
+            }
+        }
+    })
 }
 
 /// Read TCZ triples into consecutive output planes, in request order.
@@ -168,48 +214,50 @@ pub unsafe extern "C" fn radelta_file_read_planes_u16(
     output: *mut u16,
     output_capacity_voxels: u64,
 ) -> i32 {
-    if handle.is_null() {
-        return RADELTA_INVALID_ARGUMENT;
-    }
-    if count == 0 {
-        return RADELTA_OK;
-    }
-    let h = &*handle;
-    let sizes = usize::try_from(count).ok().and_then(|count| {
-        let coords = count.checked_mul(3)?;
-        let voxels = h.dims.x.checked_mul(h.dims.y)?.checked_mul(count)?;
-        (coords <= isize::MAX as usize / std::mem::size_of::<u32>()
-            && voxels <= isize::MAX as usize / std::mem::size_of::<u16>())
-        .then_some((count, coords, voxels))
-    });
-    let Some((count, coords, voxels)) = sizes else {
-        set_last_error("batch size exceeds platform limits");
-        return RADELTA_INVALID_ARGUMENT;
-    };
-    if tcz.is_null() || output.is_null() || output_capacity_voxels < voxels as u64 {
-        set_last_error("invalid batch buffers or output capacity");
-        return RADELTA_INVALID_ARGUMENT;
-    }
-    let mut planes = Vec::new();
-    if planes.try_reserve_exact(count).is_err() {
-        set_last_error("cannot allocate plane coordinates");
-        return RADELTA_CODEC_ERROR;
-    }
-    for &[t, c, z] in std::slice::from_raw_parts(tcz, coords).as_chunks::<3>().0 {
-        if t as usize >= h.dims.t || c as usize >= h.dims.c || z as usize >= h.dims.z {
-            set_last_error("requested T/C/Z plane is out of range");
+    guard("radelta_file_read_planes_u16", || {
+        if handle.is_null() {
             return RADELTA_INVALID_ARGUMENT;
         }
-        planes.push((t as usize, c as usize, z as usize));
-    }
-    let out = std::slice::from_raw_parts_mut(output, voxels);
-    match h.read_planes(&planes, out) {
-        Ok(()) => RADELTA_OK,
-        Err(e) => {
-            set_last_error(e);
-            RADELTA_CODEC_ERROR
+        if count == 0 {
+            return RADELTA_OK;
         }
-    }
+        let h = &*handle;
+        let sizes = usize::try_from(count).ok().and_then(|count| {
+            let coords = count.checked_mul(3)?;
+            let voxels = h.dims.x.checked_mul(h.dims.y)?.checked_mul(count)?;
+            (coords <= isize::MAX as usize / std::mem::size_of::<u32>()
+                && voxels <= isize::MAX as usize / std::mem::size_of::<u16>())
+            .then_some((count, coords, voxels))
+        });
+        let Some((count, coords, voxels)) = sizes else {
+            set_last_error("batch size exceeds platform limits");
+            return RADELTA_INVALID_ARGUMENT;
+        };
+        if tcz.is_null() || output.is_null() || output_capacity_voxels < voxels as u64 {
+            set_last_error("invalid batch buffers or output capacity");
+            return RADELTA_INVALID_ARGUMENT;
+        }
+        let mut planes = Vec::new();
+        if planes.try_reserve_exact(count).is_err() {
+            set_last_error("cannot allocate plane coordinates");
+            return RADELTA_CODEC_ERROR;
+        }
+        for &[t, c, z] in std::slice::from_raw_parts(tcz, coords).as_chunks::<3>().0 {
+            if t as usize >= h.dims.t || c as usize >= h.dims.c || z as usize >= h.dims.z {
+                set_last_error("requested T/C/Z plane is out of range");
+                return RADELTA_INVALID_ARGUMENT;
+            }
+            planes.push((t as usize, c as usize, z as usize));
+        }
+        let out = std::slice::from_raw_parts_mut(output, voxels);
+        match h.read_planes(&planes, out) {
+            Ok(()) => RADELTA_OK,
+            Err(e) => {
+                set_last_error(e);
+                RADELTA_CODEC_ERROR
+            }
+        }
+    })
 }
 
 /// Create a streaming lossless RDS3 writer.
@@ -228,39 +276,41 @@ pub unsafe extern "C" fn radelta_writer_create_lossless_u16(
     memory_mib: u32,
     out_handle: *mut *mut RadeltaWriterHandle,
 ) -> i32 {
-    if path_utf8.is_null() || out_handle.is_null() {
-        return RADELTA_INVALID_ARGUMENT;
-    }
-    *out_handle = ptr::null_mut();
-    let path = match CStr::from_ptr(path_utf8).to_str() {
-        Ok(s) => PathBuf::from(s),
-        Err(_) => {
-            set_last_error("Radelta path is not valid UTF-8");
+    guard("radelta_writer_create_lossless_u16", || {
+        if path_utf8.is_null() || out_handle.is_null() {
             return RADELTA_INVALID_ARGUMENT;
         }
-    };
-    let dims = match dims5(nx, ny, nz, nc, nt) {
-        Ok(v) => v,
-        Err(e) => {
-            set_last_error(e);
-            return RADELTA_INVALID_ARGUMENT;
+        *out_handle = ptr::null_mut();
+        let path = match CStr::from_ptr(path_utf8).to_str() {
+            Ok(s) => PathBuf::from(s),
+            Err(_) => {
+                set_last_error("Radelta path is not valid UTF-8");
+                return RADELTA_INVALID_ARGUMENT;
+            }
+        };
+        let dims = match dims5(nx, ny, nz, nc, nt) {
+            Ok(v) => v,
+            Err(e) => {
+                set_last_error(e);
+                return RADELTA_INVALID_ARGUMENT;
+            }
+        };
+        match RadeltaStreamWriter::new(
+            path,
+            dims,
+            WriterMode::Lossless(Options::default()),
+            memory_mib as usize,
+        ) {
+            Ok(writer) => {
+                *out_handle = Box::into_raw(Box::new(RadeltaWriterHandle { writer }));
+                RADELTA_OK
+            }
+            Err(e) => {
+                set_last_error(e);
+                RADELTA_IO_ERROR
+            }
         }
-    };
-    match RadeltaStreamWriter::new(
-        path,
-        dims,
-        WriterMode::Lossless(Options::default()),
-        memory_mib as usize,
-    ) {
-        Ok(writer) => {
-            *out_handle = Box::into_raw(Box::new(RadeltaWriterHandle { writer }));
-            RADELTA_OK
-        }
-        Err(e) => {
-            set_last_error(e);
-            RADELTA_IO_ERROR
-        }
-    }
+    })
 }
 
 /// Create a streaming calibrated-lossy RQS3 writer.
@@ -282,44 +332,46 @@ pub unsafe extern "C" fn radelta_writer_create_lossy_u16(
     memory_mib: u32,
     out_handle: *mut *mut RadeltaWriterHandle,
 ) -> i32 {
-    if path_utf8.is_null() || out_handle.is_null() {
-        return RADELTA_INVALID_ARGUMENT;
-    }
-    *out_handle = ptr::null_mut();
-    let path = match CStr::from_ptr(path_utf8).to_str() {
-        Ok(s) => PathBuf::from(s),
-        Err(_) => {
-            set_last_error("Radelta path is not valid UTF-8");
+    guard("radelta_writer_create_lossy_u16", || {
+        if path_utf8.is_null() || out_handle.is_null() {
             return RADELTA_INVALID_ARGUMENT;
         }
-    };
-    let dims = match dims5(nx, ny, nz, nc, nt) {
-        Ok(v) => v,
-        Err(e) => {
-            set_last_error(e);
+        *out_handle = ptr::null_mut();
+        let path = match CStr::from_ptr(path_utf8).to_str() {
+            Ok(s) => PathBuf::from(s),
+            Err(_) => {
+                set_last_error("Radelta path is not valid UTF-8");
+                return RADELTA_INVALID_ARGUMENT;
+            }
+        };
+        let dims = match dims5(nx, ny, nz, nc, nt) {
+            Ok(v) => v,
+            Err(e) => {
+                set_last_error(e);
+                return RADELTA_INVALID_ARGUMENT;
+            }
+        };
+        let opts = LossyOptions {
+            offset_adu,
+            gain_e_per_adu,
+            noise_step,
+            ..LossyOptions::default()
+        };
+        if let Err(e) = opts.validate_calibration() {
+            set_last_error(e.to_string());
             return RADELTA_INVALID_ARGUMENT;
         }
-    };
-    let opts = LossyOptions {
-        offset_adu,
-        gain_e_per_adu,
-        noise_step,
-        ..LossyOptions::default()
-    };
-    if let Err(e) = opts.validate_calibration() {
-        set_last_error(e.to_string());
-        return RADELTA_INVALID_ARGUMENT;
-    }
-    match RadeltaStreamWriter::new(path, dims, WriterMode::Lossy(opts), memory_mib as usize) {
-        Ok(writer) => {
-            *out_handle = Box::into_raw(Box::new(RadeltaWriterHandle { writer }));
-            RADELTA_OK
+        match RadeltaStreamWriter::new(path, dims, WriterMode::Lossy(opts), memory_mib as usize) {
+            Ok(writer) => {
+                *out_handle = Box::into_raw(Box::new(RadeltaWriterHandle { writer }));
+                RADELTA_OK
+            }
+            Err(e) => {
+                set_last_error(e);
+                RADELTA_IO_ERROR
+            }
         }
-        Err(e) => {
-            set_last_error(e);
-            RADELTA_IO_ERROR
-        }
-    }
+    })
 }
 
 /// Append the next plane to a streaming writer in increasing T,C,Z order.
@@ -336,28 +388,30 @@ pub unsafe extern "C" fn radelta_writer_write_plane_u16(
     input: *const u16,
     input_voxels: u64,
 ) -> i32 {
-    if handle.is_null() || input.is_null() {
-        return RADELTA_INVALID_ARGUMENT;
-    }
-    let h = &mut *handle;
-    if input_voxels != h.writer.plane_voxels as u64 {
-        set_last_error(format!(
-            "input plane contains {} voxels, but {} were expected",
-            input_voxels, h.writer.plane_voxels
-        ));
-        return RADELTA_INVALID_ARGUMENT;
-    }
-    let plane = std::slice::from_raw_parts(input, h.writer.plane_voxels);
-    match h
-        .writer
-        .write_plane(t as usize, c as usize, z as usize, plane)
-    {
-        Ok(()) => RADELTA_OK,
-        Err(e) => {
-            set_last_error(e);
-            RADELTA_CODEC_ERROR
+    writer_guard(handle, "radelta_writer_write_plane_u16", || {
+        if handle.is_null() || input.is_null() {
+            return RADELTA_INVALID_ARGUMENT;
         }
-    }
+        let h = &mut *handle;
+        if input_voxels != h.writer.plane_voxels as u64 {
+            set_last_error(format!(
+                "input plane contains {} voxels, but {} were expected",
+                input_voxels, h.writer.plane_voxels
+            ));
+            return RADELTA_INVALID_ARGUMENT;
+        }
+        let plane = std::slice::from_raw_parts(input, h.writer.plane_voxels);
+        match h
+            .writer
+            .write_plane(t as usize, c as usize, z as usize, plane)
+        {
+            Ok(()) => RADELTA_OK,
+            Err(e) => {
+                set_last_error(e);
+                RADELTA_CODEC_ERROR
+            }
+        }
+    })
 }
 
 /// Finish a streaming writer and flush its final chunk.
@@ -366,17 +420,19 @@ pub unsafe extern "C" fn radelta_writer_write_plane_u16(
 /// `handle` must be a live writer handle returned by a writer-create function.
 #[no_mangle]
 pub unsafe extern "C" fn radelta_writer_finish(handle: *mut RadeltaWriterHandle) -> i32 {
-    if handle.is_null() {
-        return RADELTA_INVALID_ARGUMENT;
-    }
-    let h = &mut *handle;
-    match h.writer.finish() {
-        Ok(()) => RADELTA_OK,
-        Err(e) => {
-            set_last_error(e);
-            RADELTA_CODEC_ERROR
+    writer_guard(handle, "radelta_writer_finish", || {
+        if handle.is_null() {
+            return RADELTA_INVALID_ARGUMENT;
         }
-    }
+        let h = &mut *handle;
+        match h.writer.finish() {
+            Ok(()) => RADELTA_OK,
+            Err(e) => {
+                set_last_error(e);
+                RADELTA_CODEC_ERROR
+            }
+        }
+    })
 }
 
 /// Close a streaming writer handle.
@@ -386,9 +442,11 @@ pub unsafe extern "C" fn radelta_writer_finish(handle: *mut RadeltaWriterHandle)
 /// this call. Closing does not implicitly report an unfinished-stream error.
 #[no_mangle]
 pub unsafe extern "C" fn radelta_writer_close(handle: *mut RadeltaWriterHandle) {
-    if !handle.is_null() {
-        drop(Box::from_raw(handle));
-    }
+    guard_void("radelta_writer_close", || {
+        if !handle.is_null() {
+            drop(Box::from_raw(handle));
+        }
+    })
 }
 
 /// Copy the calling thread's latest file-API error message.
@@ -397,16 +455,18 @@ pub unsafe extern "C" fn radelta_writer_close(handle: *mut RadeltaWriterHandle) 
 /// If `buffer` is non-null, it must reference at least `capacity` writable bytes.
 #[no_mangle]
 pub unsafe extern "C" fn radelta_file_last_error(buffer: *mut c_char, capacity: u64) -> u64 {
-    let msg = LAST_ERROR.with(|s| s.borrow().clone());
-    let needed = msg.len() as u64 + 1;
-    if buffer.is_null() || capacity == 0 {
-        return needed;
-    }
-    let cap = usize::try_from(capacity).unwrap_or(usize::MAX);
-    let max_copy = cap.saturating_sub(1).min(msg.len());
-    ptr::copy_nonoverlapping(msg.as_ptr(), buffer as *mut u8, max_copy);
-    *(buffer as *mut u8).add(max_copy) = 0;
-    needed
+    crate::ffi::ffi_guard(0, || {
+        let msg = LAST_ERROR.with(|s| s.borrow().clone());
+        let needed = msg.len() as u64 + 1;
+        if buffer.is_null() || capacity == 0 {
+            return needed;
+        }
+        let cap = usize::try_from(capacity).unwrap_or(usize::MAX);
+        let max_copy = cap.saturating_sub(1).min(msg.len());
+        ptr::copy_nonoverlapping(msg.as_ptr(), buffer as *mut u8, max_copy);
+        *(buffer as *mut u8).add(max_copy) = 0;
+        needed
+    })
 }
 
 /// Read the opaque metadata associated with a file. NULL output queries size.
@@ -419,19 +479,21 @@ pub unsafe extern "C" fn radelta_file_get_metadata(
     capacity: usize,
     output_size: *mut usize,
 ) -> i32 {
-    if handle.is_null() || output_size.is_null() {
-        return RADELTA_INVALID_ARGUMENT;
-    }
-    let data = &(*handle).metadata;
-    *output_size = data.len();
-    if data.is_empty() {
-        return RADELTA_OK;
-    }
-    if output.is_null() || capacity < data.len() {
-        return crate::RADELTA_BUFFER_TOO_SMALL;
-    }
-    ptr::copy_nonoverlapping(data.as_ptr(), output, data.len());
-    RADELTA_OK
+    guard("radelta_file_get_metadata", || {
+        if handle.is_null() || output_size.is_null() {
+            return RADELTA_INVALID_ARGUMENT;
+        }
+        let data = &(*handle).metadata;
+        *output_size = data.len();
+        if data.is_empty() {
+            return RADELTA_OK;
+        }
+        if output.is_null() || capacity < data.len() {
+            return crate::RADELTA_BUFFER_TOO_SMALL;
+        }
+        ptr::copy_nonoverlapping(data.as_ptr(), output, data.len());
+        RADELTA_OK
+    })
 }
 
 /// Set or replace opaque writer metadata before finish; zero length clears it.
@@ -443,20 +505,25 @@ pub unsafe extern "C" fn radelta_writer_set_metadata(
     data: *const u8,
     len: usize,
 ) -> i32 {
-    if handle.is_null() || (data.is_null() && len != 0) || len > crate::metadata::metadata_limit() {
-        return RADELTA_INVALID_ARGUMENT;
-    }
-    let writer = &mut (*handle).writer;
-    if writer.finished {
-        set_last_error("writer is already finished");
-        return RADELTA_INVALID_ARGUMENT;
-    }
-    writer.metadata = if len == 0 {
-        Vec::new()
-    } else {
-        std::slice::from_raw_parts(data, len).to_vec()
-    };
-    RADELTA_OK
+    writer_guard(handle, "radelta_writer_set_metadata", || {
+        if handle.is_null()
+            || (data.is_null() && len != 0)
+            || len > crate::metadata::metadata_limit()
+        {
+            return RADELTA_INVALID_ARGUMENT;
+        }
+        let writer = &mut (*handle).writer;
+        if writer.finished {
+            set_last_error("writer is already finished");
+            return RADELTA_INVALID_ARGUMENT;
+        }
+        writer.metadata = if len == 0 {
+            Vec::new()
+        } else {
+            std::slice::from_raw_parts(data, len).to_vec()
+        };
+        RADELTA_OK
+    })
 }
 
 #[cfg(test)]
@@ -585,5 +652,66 @@ mod tests {
         }
         drop(handle);
         fs::remove_file(path).unwrap();
+    }
+
+    fn last_error() -> String {
+        unsafe {
+            let mut buffer = vec![0u8; radelta_file_last_error(ptr::null_mut(), 0) as usize];
+            radelta_file_last_error(buffer.as_mut_ptr().cast(), buffer.len() as u64);
+            buffer.pop();
+            String::from_utf8(buffer).unwrap()
+        }
+    }
+
+    #[test]
+    fn file_api_panics_become_error_codes_with_messages() {
+        assert_eq!(guard("radelta_test_entry", || RADELTA_OK), RADELTA_OK);
+        assert_eq!(
+            guard("radelta_test_entry", || -> i32 {
+                panic!("injected read panic")
+            }),
+            crate::RADELTA_CODEC_ERROR
+        );
+        let message = last_error();
+        assert!(message.contains("radelta_test_entry"), "{message}");
+        assert!(message.contains("injected read panic"), "{message}");
+
+        guard_void("radelta_test_release", || panic!("injected release panic"));
+        assert!(last_error().contains("injected release panic"));
+    }
+
+    #[test]
+    fn writer_panic_fails_the_stream_and_never_publishes() {
+        let path = temp_path("writer-panic");
+        let c_path = std::ffi::CString::new(path.to_str().unwrap()).unwrap();
+        let plane = [7u16; 6];
+        unsafe {
+            let mut handle = ptr::null_mut();
+            assert_eq!(
+                radelta_writer_create_lossless_u16(c_path.as_ptr(), 3, 2, 2, 1, 1, 1, &mut handle),
+                RADELTA_OK
+            );
+            assert_eq!(
+                radelta_writer_write_plane_u16(handle, 0, 0, 0, plane.as_ptr(), 6),
+                RADELTA_OK
+            );
+
+            let status = writer_guard(handle, "radelta_writer_write_plane_u16", || -> i32 {
+                panic!("injected writer panic")
+            });
+            assert_eq!(status, crate::RADELTA_CODEC_ERROR);
+            assert!(last_error().contains("injected writer panic"));
+
+            // The writer stays failed: the next plane and finish both report the
+            // panic, and nothing appears at the destination.
+            assert_eq!(
+                radelta_writer_write_plane_u16(handle, 0, 0, 1, plane.as_ptr(), 6),
+                crate::RADELTA_CODEC_ERROR
+            );
+            assert_eq!(radelta_writer_finish(handle), crate::RADELTA_CODEC_ERROR);
+            assert!(last_error().contains("injected writer panic"));
+            radelta_writer_close(handle);
+        }
+        assert!(!path.exists());
     }
 }
