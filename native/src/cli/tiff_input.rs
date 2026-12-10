@@ -4,6 +4,7 @@ use super::layout::{
     imagej_value, infer_dataset_layout, page_index, reorder_pages_to_tczyx, resolve_layout,
     DatasetArgs, ResolvedLayout,
 };
+use super::tiff_structure::validate_tiff_structure;
 use crate::{tiff_io, QUIET};
 use std::fs::File;
 use std::io::{BufReader, Seek, SeekFrom};
@@ -260,6 +261,7 @@ fn read_sample_plane_into(
 type TiffPages = (Vec<u16>, usize, usize, usize, usize, Option<String>);
 
 fn read_tiff_pages_u16(path: &Path) -> Result<TiffPages, String> {
+    validate_tiff_structure(path)?;
     let file = File::open(path).map_err(|e| e.to_string())?;
     let mut dec = Decoder::new(BufReader::new(file))
         .map_err(|e| e.to_string())?
@@ -537,6 +539,7 @@ pub(super) fn inspect_streaming_dataset(
     path: &Path,
     ds: &DatasetArgs,
 ) -> Result<StreamingDataset, String> {
+    validate_tiff_structure(path)?;
     let file = File::open(path).map_err(|e| e.to_string())?;
     let mut dec = Decoder::new(BufReader::new(file))
         .map_err(|e| e.to_string())?
@@ -673,7 +676,11 @@ pub(super) fn load_dataset(
 pub(crate) fn tiff_limits() -> tiff::decoder::Limits {
     // The CLI budgets image/chunk allocations separately. The decoder's
     // 256 MiB output and 128 MiB intermediate defaults reject valid large XY
-    // planes even in streaming mode. Lift those limits, keeping metadata bounded.
+    // planes even in streaming mode, so lift them. The same limits are the
+    // decoder's only bound on tag allocations (tiff 0.11 does not enforce
+    // `ifd_value_size`), so every TIFF entry point first runs
+    // `validate_tiff_structure`, which rejects impossible tag sizes before any
+    // tag is decoded. Later opens of the same file rely on that check.
     let mut limits = tiff::decoder::Limits::unlimited();
     limits.ifd_value_size = radelta_native::metadata_limit();
     limits

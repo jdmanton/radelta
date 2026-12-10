@@ -8,6 +8,7 @@ mod output;
 mod reporting;
 mod streaming;
 pub(crate) mod tiff_input;
+mod tiff_structure;
 
 pub use args::Cli;
 

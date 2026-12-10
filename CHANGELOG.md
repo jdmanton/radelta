@@ -6,6 +6,9 @@
   `RADELTA_CODEC_ERROR`, instead of aborting host processes such as Fiji or
   Python; file-API calls record the panic as the last error, and a streaming
   writer that panics stays failed and never publishes partial output;
+- Check TIFF directories before decoding them, so a corrupted tag count is
+  reported as an error naming the tag instead of making the command-line tool
+  try to allocate up to hundreds of gigabytes and abort;
 - Rebuild the HDF5 filter's codec library when Rust sources in subdirectories
   change, so incremental CMake builds no longer link a stale codec.
 

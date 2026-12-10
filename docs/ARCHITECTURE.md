@@ -40,6 +40,7 @@ use the types and functions re-exported at the crate root.
 | [`cli/layout.rs`](../native/src/cli/layout.rs) | Dataset dimensions, ImageJ metadata and plane ordering |
 | [`cli/layout/ome.rs`](../native/src/cli/layout/ome.rs) | OME metadata and explicit IFD mappings |
 | [`cli/tiff_input.rs`](../native/src/cli/tiff_input.rs) | TIFF inspection, whole-dataset loading and plane readers |
+| [`cli/tiff_structure.rs`](../native/src/cli/tiff_structure.rs) | TIFF directory checks run before any tag is decoded |
 | [`cli/convert.rs`](../native/src/cli/convert.rs) | Encoding-mode selection and TIFF restoration |
 | [`cli/streaming.rs`](../native/src/cli/streaming.rs) | Prefetched TIFF input and streaming progress |
 | [`cli/output.rs`](../native/src/cli/output.rs) | Source/output validation and publication policy |
