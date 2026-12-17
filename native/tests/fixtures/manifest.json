@@ -1,19 +1,18 @@
 {
   "rdl1_reference_v1.rdlt": {
-    "sha256": "aeb8e7db3d239ef8d48f5e5d9aba2d33e0a283077a9d06af4c6c982741c2b04a",
+    "sha256": "7a867180411b1471bc4eabb3445fa7ce5f9dbb92e93e673c682d7ef50e44d4c8",
     "dims": {
       "x": 7,
       "y": 5,
       "z": 3
     },
     "options": {
-      "block_depth": 2,
-      "scale_bits": 10
+      "block_depth": 2
     },
-    "generator": "Radelta Rust API with block_depth=2 and default precision"
+    "generator": "Raw reference records reframed for fixed 9-bit version 1"
   },
   "rdm2_reference_v1.rdlt": {
-    "sha256": "b860fbad9c9be0ce81be9a95ff67ee28b51371934551515d3bc2ea0a891a4e51",
+    "sha256": "7e41aeb164af009c35bac099d42bb76ebbc3474c9a311f9de680d788d4bf7134",
     "dims": {
       "x": 5,
       "y": 4,
@@ -22,10 +21,9 @@
       "t": 2
     },
     "options": {
-      "block_depth": 2,
-      "scale_bits": 10
+      "block_depth": 2
     },
-    "generator": "Radelta Rust API with block_depth=2 and default precision"
+    "generator": "Raw reference records reframed for fixed 9-bit version 1"
   },
   "planar_u16_lzw_tiles.tif": {
     "sha256": "3817e133eb85b794605d2576cfe9c0182e89ae7ac26a46cb34162a895d66a762",

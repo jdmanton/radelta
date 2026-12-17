@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.11.0
+
+### Breaking changes
+
+- Fix rANS precision at 9 bits for both modes. Remove the precision option
+  from all encoders and its fields from the volume and model headers.
+- Keep format and configuration versions at 1. Files written by 0.10.0
+  are incompatible. Rebuild native callers and plugins with the new headers.
+  HDF5 uses nine creation words and stores 15 words for uint16 or 16 for uint8.
+
 ## 0.10.0
 
 ### Breaking changes
@@ -10,7 +20,7 @@
 - The new bitstream, HDF5 filter parameters and Zarr codec configuration
   start at version 1. Older layouts that also carry version 1 are incompatible.
   Export existing data with the matching old reader before upgrading, or
-  re-encode from the original pixels. See the [migration notes](README.md#upgrading-to-0100).
+  re-encode from the original pixels. See the [migration notes](README.md#upgrading-to-0110).
 
 ### Command-line tools
 

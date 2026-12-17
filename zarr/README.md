@@ -256,7 +256,8 @@ current decoded values; converting lossy data cannot restore discarded detail.
 ## Codec format and tests
 
 The codec identifier is `radelta.radelta`, not an HDF5 integer filter ID. Its
-configuration schema version is 1. Every non-empty encoded chunk has a 20-byte
+configuration schema version is 1. Precision is fixed at 9 bits and omitted
+from the configuration. Every non-empty encoded chunk has a 20-byte
 `RDZ1` envelope containing frame version, lossless/lossy mode, uncompressed byte
 count and CRC32 over the header prefix and Radelta payload. The payload is an
 RDL1/RDM2 or RDLQ/RDQ2 stream. Decode checks framing, checksum and native

@@ -13,8 +13,7 @@ use crate::format::{
     MAGIC_LOSSY, RAW_BLOCK_MARKER, VERSION,
 };
 use crate::types::{
-    resolve_codec_options, CompressionStats, Dims, LossyOptions, Options, RadeltaError, Result,
-    DEFAULT_SCALE_BITS,
+    resolve_block_depth, CompressionStats, Dims, LossyOptions, Options, RadeltaError, Result,
 };
 use rayon::prelude::*;
 use std::time::Instant;
@@ -39,9 +38,7 @@ pub fn compress_lossy_u16_with_stats(
     }
     options.validate_calibration()?;
 
-    let resolved = resolve_codec_options(options.block_depth, options.scale_bits)?;
-    let block_depth = resolved.block_depth;
-    let scale_bits = resolved.scale_bits;
+    let block_depth = resolve_block_depth(options.block_depth);
 
     let q_start = Instant::now();
     let (q, q_max) = extract_lossy_q(input, options)?;
@@ -61,7 +58,7 @@ pub fn compress_lossy_u16_with_stats(
         .map(|batch| {
             let mut acc = vec![0u64; q_count_len];
             for &block in batch {
-                accumulate_q_block_counts::<true>(&mut acc, &q, dims, block, q_alphabet);
+                accumulate_q_block_counts(&mut acc, &q, dims, block, q_alphabet);
             }
             acc
         })
@@ -72,18 +69,13 @@ pub fn compress_lossy_u16_with_stats(
             a
         })
         .expect("validated volumes contain at least one block");
-    let q_model = StaticModel::from_counts(&q_counts, q_contexts, q_alphabet, scale_bits)?;
+    let q_model = StaticModel::from_counts(&q_counts, q_contexts, q_alphabet)?;
     let seconds_histogram = hist_start.elapsed().as_secs_f64();
 
     let encode_start = Instant::now();
     let encoded_results: Vec<Result<EncodedBlock>> = blocks
         .par_iter()
-        .map(|&block| {
-            default_kernel!(
-                scale_bits == DEFAULT_SCALE_BITS,
-                encode_q_only_block(&q, dims, block, q_alphabet, &q_model)
-            )
-        })
+        .map(|&block| encode_q_only_block(&q, dims, block, q_alphabet, &q_model))
         .collect();
     let mut encoded = Vec::with_capacity(encoded_results.len());
     for b in encoded_results {
@@ -120,7 +112,6 @@ pub fn compress_lossy_u16_with_stats(
     put_u32(&mut out, block_depth as u32);
     put_u16(&mut out, q_max as u16);
     put_u16(&mut out, 0);
-    out.push(scale_bits);
     out.push(LANES as u8);
     out.push(0);
     put_f64(&mut out, options.offset_adu);
@@ -190,9 +181,7 @@ pub fn compress_u16_with_stats(
             input.len()
         )));
     }
-    let resolved = resolve_codec_options(options.block_depth, options.scale_bits)?;
-    let block_depth = resolved.block_depth;
-    let scale_bits = resolved.scale_bits;
+    let block_depth = resolve_block_depth(options.block_depth);
 
     let q_start = Instant::now();
     let (q, q_max) = extract_lossless_q(input);
@@ -213,7 +202,7 @@ pub fn compress_u16_with_stats(
         .map(|batch| {
             let mut acc = Counts::new(q_count_len, r_count_len);
             for &block in batch {
-                accumulate_block_counts::<true>(
+                accumulate_block_counts(
                     &mut acc, input, &q, dims, block, q_alphabet, r_alphabet,
                 );
             }
@@ -221,19 +210,14 @@ pub fn compress_u16_with_stats(
         })
         .reduce_with(Counts::merge)
         .expect("validated volumes contain at least one block");
-    let q_model = StaticModel::from_counts(&counts.q, q_contexts, q_alphabet, scale_bits)?;
-    let r_model = StaticModel::from_counts(&counts.r, q_alphabet, r_alphabet, scale_bits)?;
+    let q_model = StaticModel::from_counts(&counts.q, q_contexts, q_alphabet)?;
+    let r_model = StaticModel::from_counts(&counts.r, q_alphabet, r_alphabet)?;
     let seconds_histogram = hist_start.elapsed().as_secs_f64();
 
     let encode_start = Instant::now();
     let encoded_results: Vec<Result<EncodedBlock>> = blocks
         .par_iter()
-        .map(|&block| {
-            default_kernel!(
-                scale_bits == DEFAULT_SCALE_BITS,
-                encode_block(input, &q, dims, block, q_alphabet, &q_model, &r_model)
-            )
-        })
+        .map(|&block| encode_block(input, &q, dims, block, q_alphabet, &q_model, &r_model))
         .collect();
     let mut encoded = Vec::with_capacity(encoded_results.len());
     for b in encoded_results {
@@ -280,7 +264,6 @@ pub fn compress_u16_with_stats(
     put_u32(&mut out, block_depth as u32);
     put_u16(&mut out, q_max as u16);
     put_u16(&mut out, r_max);
-    out.push(scale_bits);
     out.push(LANES as u8);
     out.push(0);
     put_u32(&mut out, q_model_blob.len() as u32);

@@ -53,10 +53,7 @@ class FilterTests(unittest.TestCase):
                 dcpl = ds.id.get_create_plist()
                 self.assertEqual(dcpl.get_chunk(), (1, 7, 9))
                 self.assertEqual(dcpl.get_nfilters(), 1)
-                # Some supported h5py builds use a 16-word get_filter() buffer but can
-                # return the full parameter count. Entries beyond 16 are then
-                # garbage, even when len(params) >= 17. Check the byte width
-                # through dtype/pixel round trips and verify actual filtering.
+                self.assertEqual(dcpl.get_filter(0)[2][15], 1)
                 ds.id.flush()
                 mask, payload = ds.id.read_direct_chunk((0, 0, 0))
                 self.assertEqual(mask, 0)
@@ -136,7 +133,7 @@ class FilterTests(unittest.TestCase):
             for dtype in (np.float32, np.int16, np.uint32):
                 with self.assertRaises(ValueError):
                     create_dataset(f, "bad", shape=(10, 10), dtype=dtype)
-            for opts in ({"scale_bits": 12},
+            for opts in ({"block_depth": -1},
                          {"lossy": True, "gain_e_per_adu": 0}, {"noise_step": float("nan")}):
                 with self.assertRaises(ValueError):
                     create_dataset(f, "bad", shape=(10, 10), **opts)
@@ -146,7 +143,7 @@ class FilterTests(unittest.TestCase):
                                      chunks=(5, 5), compression=FILTER_ID)
             with self.assertRaises(ValueError):
                 f.create_dataset("bad", shape=(10, 10), dtype="u2", chunks=(5, 5),
-                                 compression=FILTER_ID, compression_opts=(99,)*10)
+                                 compression=FILTER_ID, compression_opts=(99,)*9)
             with self.assertRaises(ValueError):
                 f.create_dataset("bad", shape=(10, 10), dtype="u2", chunks=(5, 5),
                                  compression=FILTER_ID, shuffle=True)
@@ -227,7 +224,7 @@ class FilterTests(unittest.TestCase):
         c = default_chunks((10, 8, 200, 20000, 20000))
         self.assertEqual(c[:2], (1, 1))
         self.assertLessEqual(np.prod(c)*2, 8*1024**2)
-        for opts in ({"gain_e_per_adu": -1}, {"scale_bits": 7}):
+        for opts in ({"gain_e_per_adu": -1}, {"block_depth": 2**32}):
             with self.assertRaises(ValueError):
                 filter_options(**opts)
 

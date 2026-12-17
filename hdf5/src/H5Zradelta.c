@@ -10,9 +10,9 @@
 #ifndef RADELTA_HDF5_FILTER_ID
 #define RADELTA_HDF5_FILTER_ID 65024
 #endif
-#define OPTIONS_COUNT 10
-#define LOCAL_COUNT 16
-#define BYTE_LOCAL_COUNT 17
+#define OPTIONS_COUNT 9
+#define LOCAL_COUNT 15
+#define BYTE_LOCAL_COUNT 16
 #define PARAM_VERSION 1
 
 /* Fiji/JHDF5 embeds its own HDF5 library, so the embedded build makes no HDF5
@@ -33,11 +33,11 @@
 #define FILTER_FREE(p) H5free_memory(p)
 #endif
 
-/* cd_values: version, lossy, block depth, scale bits,
+/* cd_values: version, lossy, block depth,
  * offset/gain/noise as low/high uint32 pairs, X,Y,Z,C,T, byte order (0 LE/1 BE).
  * The SDK filter derives the last six words in set_local and never trusts the
- * caller's values. Optional word 17 is sample width (1 for uint8); the
- * 16-word parameters always mean uint16. The embedded filter takes
+ * caller's values. Optional word 16 is sample width (1 for uint8); the
+ * 15-word parameters always mean uint16. The embedded filter takes
  * local parameters from the dataset creator. */
 static double unpack_double(const unsigned *p) {
     uint64_t bits = (uint64_t)p[0] | ((uint64_t)p[1] << 32);
@@ -47,11 +47,10 @@ static double unpack_double(const unsigned *p) {
 }
 
 static int valid_options(const unsigned *p) {
-    if (p[0] != PARAM_VERSION || p[1] > 1 ||
-        (p[3] != 0 && (p[3] < 8 || p[3] > 11))) return 0;
-    return p[1] == 0 || (isfinite(unpack_double(p+4)) &&
-        isfinite(unpack_double(p+6)) && unpack_double(p+6) > 0 &&
-        isfinite(unpack_double(p+8)) && unpack_double(p+8) > 0);
+    if (p[0] != PARAM_VERSION || p[1] > 1) return 0;
+    return p[1] == 0 || (isfinite(unpack_double(p+3)) &&
+        isfinite(unpack_double(p+5)) && unpack_double(p+5) > 0 &&
+        isfinite(unpack_double(p+7)) && unpack_double(p+7) > 0);
 }
 
 #ifndef RADELTA_HDF5_EMBEDDED
@@ -73,7 +72,7 @@ static htri_t can_apply(hid_t dcpl, hid_t type, hid_t space) {
 }
 
 static herr_t set_local(hid_t dcpl, hid_t type, hid_t space) {
-    unsigned p[BYTE_LOCAL_COUNT] = {PARAM_VERSION, 0, 4, 10};
+    unsigned p[BYTE_LOCAL_COUNT] = {PARAM_VERSION, 0, 4};
     unsigned flags = 0;
     size_t count = BYTE_LOCAL_COUNT;
     hsize_t chunks[5];
@@ -84,25 +83,25 @@ static herr_t set_local(hid_t dcpl, hid_t type, hid_t space) {
             &count, p, 0, NULL, NULL) < 0 ||
         (count != 0 && count != OPTIONS_COUNT && count != LOCAL_COUNT && count != BYTE_LOCAL_COUNT)) return -1;
     if (count == 0) {
-        const unsigned defaults[OPTIONS_COUNT] = {PARAM_VERSION, 0, 4, 10};
+        const unsigned defaults[OPTIONS_COUNT] = {PARAM_VERSION, 0, 4};
         memcpy(p, defaults, sizeof(defaults));
     }
     if (!valid_options(p)) return -1;
     rank = H5Pget_chunk(dcpl, 5, chunks);
     if (rank < 2 || rank > 5) return -1;
-    for (i = 0; i < 5; ++i) p[10+i] = 1;
+    for (i = 0; i < 5; ++i) p[9+i] = 1;
     for (i = 0; i < rank; ++i) {
         hsize_t n = chunks[rank-1-i];
         if (n == 0 || n > UINT32_MAX || n > SIZE_MAX / 2 / voxels) return -1;
-        p[10+i] = (unsigned)n;
+        p[9+i] = (unsigned)n;
         voxels *= (size_t)n;
     }
-    p[15] = H5Tget_order(type) == H5T_ORDER_BE;
-    p[16] = (unsigned)H5Tget_size(type);
+    p[14] = H5Tget_order(type) == H5T_ORDER_BE;
+    p[15] = (unsigned)H5Tget_size(type);
     /* Make failures visible, including with h5py's optional custom filters.
      * A lossy encode must never silently skip quantisation. */
     return H5Pmodify_filter(dcpl, RADELTA_HDF5_FILTER_ID,
-        flags & ~H5Z_FLAG_OPTIONAL, p[16] == 1 ? BYTE_LOCAL_COUNT : LOCAL_COUNT, p);
+        flags & ~H5Z_FLAG_OPTIONAL, p[15] == 1 ? BYTE_LOCAL_COUNT : LOCAL_COUNT, p);
 }
 #endif
 
@@ -129,11 +128,11 @@ static size_t filter(unsigned flags, size_t count, const unsigned p[],
     uint8_t *encoded = NULL;
     void *result = NULL;
     int32_t status;
-    size_t sample_bytes = count == BYTE_LOCAL_COUNT ? p[16] : 2;
+    size_t sample_bytes = count == BYTE_LOCAL_COUNT ? p[15] : 2;
     if ((count != LOCAL_COUNT && count != BYTE_LOCAL_COUNT) ||
-        (sample_bytes != 1 && sample_bytes != 2) || !valid_options(p) || p[15] > 1 ||
+        (sample_bytes != 1 && sample_bytes != 2) || !valid_options(p) || p[14] > 1 ||
         !capacity || !buffer || !*buffer || nbytes > *capacity) return 0;
-    for (i = 10; i < 15; ++i) {
+    for (i = 9; i < 14; ++i) {
         if (!p[i] || p[i] > SIZE_MAX / 2 / voxels) return 0;
         voxels *= p[i];
     }
@@ -149,7 +148,7 @@ static size_t filter(unsigned flags, size_t count, const unsigned p[],
         status = radelta_decompress_u16_nd(*buffer, nbytes, NULL, 0,
             &needed, &x, &y, &z, &c, &t);
         if (status != RADELTA_BUFFER_TOO_SMALL || needed != voxels ||
-            x != p[10] || y != p[11] || z != p[12] || c != p[13] || t != p[14]) return 0;
+            x != p[9] || y != p[10] || z != p[11] || c != p[12] || t != p[13]) return 0;
         pixels = FILTER_ALLOC(voxels * sizeof(uint16_t));
         if (!pixels) return 0;
         status = radelta_decompress_u16_nd(*buffer, nbytes, pixels, voxels,
@@ -160,20 +159,20 @@ static size_t filter(unsigned flags, size_t count, const unsigned p[],
         if (sample_bytes == 1) {
             for (i = 0; i < voxels; ++i) ((uint8_t *)result)[i] =
                 (uint8_t)(pixels[i] > 255 ? 255 : pixels[i]);
-        } else encode_pixels(pixels, result, voxels, p[15]);
+        } else encode_pixels(pixels, result, voxels, p[14]);
         result_size = bytes;
     } else {
-        radelta_options opts = {p[2], p[3]};
-        radelta_lossy_options lossy = {p[2], p[3],
-            unpack_double(p+4), unpack_double(p+6), unpack_double(p+8)};
+        radelta_options opts = {p[2]};
+        radelta_lossy_options lossy = {p[2],
+            unpack_double(p+3), unpack_double(p+5), unpack_double(p+7)};
         if (nbytes != bytes) return 0;
         pixels = FILTER_ALLOC(voxels * sizeof(uint16_t));
         if (!pixels) return 0;
         if (sample_bytes == 1) {
             for (i = 0; i < voxels; ++i) pixels[i] = ((const uint8_t *)*buffer)[i];
-        } else decode_pixels(*buffer, pixels, voxels, p[15]);
+        } else decode_pixels(*buffer, pixels, voxels, p[14]);
         status = radelta_compress_u16_nd_alloc(pixels, voxels,
-            p[10], p[11], p[12], p[13], p[14],
+            p[9], p[10], p[11], p[12], p[13],
             p[1] ? NULL : &opts, p[1] ? &lossy : NULL, &encoded, &result_size);
         if (status != RADELTA_OK) goto failure;
         result = FILTER_ALLOC(result_size);
@@ -197,10 +196,10 @@ static const H5Z_class2_t cls = {
 #ifdef RADELTA_HDF5_EMBEDDED
     /* The ImageJ plugin identifies this build by the ", embedded)" suffix. */
     H5Z_CLASS_T_VERS, RADELTA_HDF5_FILTER_ID, 1, 1,
-    "Radelta 0.10.0 (uint8/uint16 TCZYX, embedded)", NULL, NULL, filter
+    "Radelta 0.11.0 (uint8/uint16 TCZYX, embedded)", NULL, NULL, filter
 #else
     H5Z_CLASS_T_VERS, RADELTA_HDF5_FILTER_ID, 1, 1,
-    "Radelta 0.10.0 (uint8/uint16 TCZYX)", can_apply, set_local, filter
+    "Radelta 0.11.0 (uint8/uint16 TCZYX)", can_apply, set_local, filter
 #endif
 };
 H5PL_type_t H5PLget_plugin_type(void) { return H5PL_TYPE_FILTER; }

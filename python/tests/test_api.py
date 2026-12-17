@@ -103,9 +103,10 @@ class ArrayTests(unittest.TestCase):
 
     def test_input_validation_output_limit_and_corruption(self):
         image = np.arange(63, dtype=np.uint16).reshape(7, 9)
+        with self.assertRaises(TypeError):
+            radelta.compress(image, scale_bits=9)
         for data, options in ((image.astype(np.float32), {}), (image, {"axes": "qq"}),
                               (image, {"axes": ""}), (image, {"axes": 12}),
-                              (image, {"scale_bits": 7}),
                               (image, {"block_depth": -1}), (image, {"gain_e_per_adu": 0})):
             with self.subTest(options=options), self.assertRaises(ValueError):
                 radelta.compress(data, **options)

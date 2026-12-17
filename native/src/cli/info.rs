@@ -95,7 +95,6 @@ pub(super) fn show(path: &Path, json: bool) -> Result<(), String> {
     let Dims5 { x, y, z, c, t } = dims;
     let missing = if json { "null" } else { "mixed" };
     let depth = number(info.block_depth, missing);
-    let scale = number(info.scale_bits, missing);
     let text = if json {
         let camera = match info.calibration {
             Some([o, g, s]) => {
@@ -107,7 +106,7 @@ pub(super) fn show(path: &Path, json: bool) -> Result<(), String> {
         format!(
             "{{\"format\":\"{magic}\",\"version\":{version},\"compression\":\"{mode}\",\
              \"pixel_type\":\"uint{bits}\",\"dimensions\":{{\"x\":{x},\"y\":{y},\"z\":{z},\"c\":{c},\"t\":{t}}},\
-             \"units\":{units},\"block_depth\":{depth},\"scale_bits\":{scale},\
+             \"units\":{units},\"block_depth\":{depth},\"scale_bits\":9,\
              \"uncompressed_bytes\":{raw},\"file_bytes\":{stored},\"compression_ratio\":{ratio},\
              \"bits_per_pixel\":{bpp},\"metadata\":\"{kind}\",\"metadata_bytes\":{metadata_bytes},\
              \"calibration\":{camera},\"mixed_calibration\":{mixed}}}"
@@ -130,7 +129,7 @@ Pixel type:         uint{bits}
 Dimensions (XYZCT): {x} × {y} × {z} × {c} × {t}
 Stored units:       {units}
 Block depth:        {depth}
-Scale bits:         {scale}
+Scale bits:         9
 Uncompressed size:  {raw_size}
 File size:          {file_size}
 Compression ratio:  {ratio:.2}:1

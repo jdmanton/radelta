@@ -751,9 +751,9 @@ mod tests {
             );
             assert!(pointer.is_null());
             assert_eq!(size, 0);
-            let invalid = Options {
-                scale_bits: 255,
-                ..Options::default()
+            let invalid = crate::LossyOptions {
+                noise_step: 0.0,
+                ..crate::LossyOptions::default()
             };
             assert_eq!(
                 radelta_compress_u16_nd_alloc(
@@ -764,8 +764,8 @@ mod tests {
                     4,
                     2,
                     1,
-                    &invalid,
                     std::ptr::null(),
+                    &invalid,
                     &mut pointer,
                     &mut size
                 ),

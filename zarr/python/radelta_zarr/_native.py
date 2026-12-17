@@ -10,14 +10,14 @@ import zlib
 
 import numpy as np
 
-VERSION = "0.10.0"
+VERSION = "0.11.0"
 CODEC_ID = "radelta.radelta"
 _FRAME = struct.Struct("<4sBBHQI")
 MAX_CHUNK_BYTES = (1 << 32) - 1
 
 
 class Options(ct.Structure):
-    _fields_ = [("block_depth", ct.c_uint32), ("scale_bits", ct.c_uint32)]
+    _fields_ = [("block_depth", ct.c_uint32)]
 
 
 class LossyOptions(ct.Structure):
@@ -34,11 +34,11 @@ def validate_axes(axes, ndim=None):
 
 
 def validate_options(options):
-    allowed = {"lossy", "offset_adu", "gain_e_per_adu", "noise_step", "block_depth", "scale_bits"}
+    allowed = {"lossy", "offset_adu", "gain_e_per_adu", "noise_step", "block_depth"}
     if set(options) - allowed:
         raise ValueError(f"Unknown codec options: {set(options)-allowed}")
     result = dict(lossy=False, offset_adu=0., gain_e_per_adu=1., noise_step=2.,
-                  block_depth=4, scale_bits=10)
+                  block_depth=4)
     result.update(options)
     if not isinstance(result["lossy"], bool):
         raise ValueError("lossy must be boolean")
@@ -48,13 +48,10 @@ def validate_options(options):
             raise ValueError(f"{name} must be finite")
     if result["gain_e_per_adu"] <= 0 or result["noise_step"] <= 0:
         raise ValueError("gain_e_per_adu and noise_step must be positive")
-    for name in ("block_depth", "scale_bits"):
-        n = result[name]
-        if not isinstance(n, (int, np.integer)) or not 0 <= n <= 0xffffffff:
-            raise ValueError(f"{name} must be a uint32 integer")
-        result[name] = int(n)
-    if result["scale_bits"] != 0 and not 8 <= result["scale_bits"] <= 11:
-        raise ValueError("scale_bits must be 0 or 8..11")
+    depth = result["block_depth"]
+    if not isinstance(depth, (int, np.integer)) or not 0 <= depth <= 0xffffffff:
+        raise ValueError("block_depth must be a uint32 integer")
+    result["block_depth"] = int(depth)
     return result
 
 
@@ -112,8 +109,8 @@ def encode_chunk(pixels, axes, options):
     axes = validate_axes(axes, len(shape))
     native_axes = "".join(a for a in "tczyx" if a in axes)
     src = np.ascontiguousarray(pixels.transpose(tuple(axes.index(a) for a in native_axes)), dtype=np.uint16)
-    opts = Options(options["block_depth"], options["scale_bits"])
-    lossy = LossyOptions(opts.block_depth, opts.scale_bits,
+    opts = Options(options["block_depth"])
+    lossy = LossyOptions(opts.block_depth,
                          options["offset_adu"], options["gain_e_per_adu"], options["noise_step"])
     encoded = ct.POINTER(ct.c_uint8)()
     size = ct.c_size_t()

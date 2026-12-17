@@ -73,11 +73,11 @@ across blocks to train static probability models for the volume or streaming chu
 Probability normalization uses integer arithmetic with deterministic rounding
 and tie handling. Models track sorted nonempty contexts, and serialization and
 decoder-table construction visit those contexts. Single-symbol rows assign
-their entire probability total to that symbol. Reciprocal tables are shared
-immutable data initialized on demand for the supported probability precisions.
+their entire probability total to that symbol. A single immutable reciprocal table
+is initialized on demand and shared across workers.
 
-Four interleaved rANS states encode each block. Specialized kernels implement
-the default ten-bit precision. General kernels handle other precisions.
+Four interleaved rANS states encode each block. Each model uses a fixed
+9-bit precision with 512 slots per nonempty context.
 Runs of zeros share histogram and context work only when the causal
 neighbourhood satisfies the exact zero conditions. A decoder processes a group
 as zeros only when every corresponding rANS slot selects zero.

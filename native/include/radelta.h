@@ -20,7 +20,6 @@ enum {
 
 typedef struct radelta_options {
     uint32_t block_depth;   /* 0 => default (4) */
-    uint32_t scale_bits;    /* 0 => default (10) */
 } radelta_options;
 
 /*
@@ -36,7 +35,6 @@ typedef struct radelta_options {
  */
 typedef struct radelta_lossy_options {
     uint32_t block_depth;       /* 0 => default (4) */
-    uint32_t scale_bits;        /* 0 => default (10) */
     double offset_adu;
     double gain_e_per_adu;
     double noise_step;

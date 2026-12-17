@@ -49,7 +49,7 @@ fn reports_counts_and_rejects_corruption() {
     trailing.push(0);
     rejected(&path, &trailing);
     let mut header = data.clone();
-    header[30] ^= 1;
+    header[29] ^= 1;
     rejected(&path, &header);
     let mut metadata = data;
     set_metadata(&mut metadata, b"opaque metadata").unwrap();
@@ -87,7 +87,7 @@ fn verifies_entropy_coded_volumes_and_distinguishes_decode_errors() {
     // A valid checksum cannot establish that decoded symbols are in range.
     let tiny = Dims { x: 3, y: 2, z: 1 };
     let mut raw = compress_lossy_u16(&[7; 6], tiny, LossyOptions::default()).unwrap();
-    let start = 67;
+    let start = 66;
     assert_eq!(&raw[start + 8..start + 12], &u32::MAX.to_le_bytes());
     raw[start + 16] = 255;
     let end = raw.len() - 4;

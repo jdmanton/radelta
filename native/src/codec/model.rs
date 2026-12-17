@@ -1,8 +1,8 @@
 //! Static probability models, compact serialization and normalization.
 
-use super::RANS_L;
+use super::{RANS_L, SCALE_BITS, TOTAL};
 use crate::format::{put_u16, put_u32, Reader};
-use crate::types::{RadeltaError, Result, MAX_SCALE_BITS, MIN_SCALE_BITS};
+use crate::types::{RadeltaError, Result};
 
 // Model bounds for uint16 input. These limits are also used
 // while parsing untrusted files so malformed model headers cannot request
@@ -25,8 +25,6 @@ pub(super) struct EncodeSymbol {
 pub(super) struct StaticModel {
     pub(super) contexts: usize,
     pub(super) alphabet: usize,
-    pub(super) scale_bits: u8,
-    pub(super) total: usize,
     pub(super) freq: Vec<u16>,
     // Sorted nonempty contexts, derived while training or parsing. Sparse
     // models need not rescan every empty row to serialize or build tables.
@@ -37,24 +35,14 @@ pub(super) struct StaticModel {
 }
 
 impl StaticModel {
-    pub(super) fn from_counts(
-        counts: &[u64],
-        contexts: usize,
-        alphabet: usize,
-        scale_bits: u8,
-    ) -> Result<Self> {
+    pub(super) fn from_counts(counts: &[u64], contexts: usize, alphabet: usize) -> Result<Self> {
         let entries = contexts
             .checked_mul(alphabet)
             .ok_or_else(|| RadeltaError("model dimensions overflow usize".into()))?;
         if counts.len() != entries {
             return Err(RadeltaError("model count-array size mismatch".into()));
         }
-        if !(MIN_SCALE_BITS..=MAX_SCALE_BITS).contains(&scale_bits) {
-            return Err(RadeltaError(format!(
-                "scale_bits must be in {MIN_SCALE_BITS}..={MAX_SCALE_BITS}"
-            )));
-        }
-        let total = 1usize << scale_bits;
+        let total = TOTAL;
         if alphabet > total {
             return Err(RadeltaError(format!(
                 "alphabet {alphabet} exceeds rANS total {total}"
@@ -65,9 +53,9 @@ impl StaticModel {
         let mut freq = vec![0u16; counts.len()];
         let mut cum = vec![0u16; counts.len()];
         let mut encode = vec![EncodeSymbol::default(); counts.len()];
-        let reciprocals = Self::encoding_reciprocals(scale_bits);
+        let reciprocals = Self::encoding_reciprocals();
         let mut scratch = NormalizationScratch::default();
-        let renorm_factor = (RANS_L >> scale_bits) << 8;
+        let renorm_factor = (RANS_L >> SCALE_BITS) << 8;
 
         for ctx in 0..contexts {
             let row = &counts[ctx * alphabet..(ctx + 1) * alphabet];
@@ -101,8 +89,6 @@ impl StaticModel {
         Ok(Self {
             contexts,
             alphabet,
-            scale_bits,
-            total,
             freq,
             active_contexts,
             cum,
@@ -113,7 +99,6 @@ impl StaticModel {
     fn from_sparse_freqs(
         contexts: usize,
         alphabet: usize,
-        scale_bits: u8,
         freq: Vec<u16>,
         active_contexts: Vec<usize>,
     ) -> Result<Self> {
@@ -127,18 +112,13 @@ impl StaticModel {
                 "serialized model alphabet is out of range".into(),
             ));
         }
-        if !(MIN_SCALE_BITS..=MAX_SCALE_BITS).contains(&scale_bits) {
-            return Err(RadeltaError(format!(
-                "serialized model scale_bits must be in {MIN_SCALE_BITS}..={MAX_SCALE_BITS}"
-            )));
-        }
         let entries = contexts
             .checked_mul(alphabet)
             .ok_or_else(|| RadeltaError("serialized model dimensions overflow usize".into()))?;
         if freq.len() != entries {
             return Err(RadeltaError("serialized model size mismatch".into()));
         }
-        let total = 1usize << scale_bits;
+        let total = TOTAL;
         if alphabet > total {
             return Err(RadeltaError(format!(
                 "serialized model alphabet {alphabet} exceeds rANS total {total}"
@@ -168,8 +148,6 @@ impl StaticModel {
         Ok(Self {
             contexts,
             alphabet,
-            scale_bits,
-            total,
             freq,
             active_contexts,
             cum,
@@ -177,17 +155,13 @@ impl StaticModel {
         })
     }
 
-    fn encoding_reciprocals(scale_bits: u8) -> &'static [u64] {
-        // Four immutable, lazily initialized tables (about 30 KiB combined).
-        // Calibration and image content do not affect these reciprocals.
+    fn encoding_reciprocals() -> &'static [u64] {
         use std::sync::OnceLock;
-        const SCALES: usize = (MAX_SCALE_BITS - MIN_SCALE_BITS + 1) as usize;
-        static TABLES: [OnceLock<Vec<u64>>; SCALES] = [const { OnceLock::new() }; SCALES];
-        TABLES[(scale_bits - MIN_SCALE_BITS) as usize].get_or_init(|| {
-            let total = 1usize << scale_bits;
-            let numerator = (total as u64) << 32;
+        static TABLE: OnceLock<Vec<u64>> = OnceLock::new();
+        TABLE.get_or_init(|| {
+            let numerator = (TOTAL as u64) << 32;
             std::iter::once(0)
-                .chain((1..=total).map(|freq| numerator.div_ceil(freq as u64)))
+                .chain((1..=TOTAL).map(|freq| numerator.div_ceil(freq as u64)))
                 .collect()
         })
     }
@@ -214,7 +188,6 @@ impl StaticModel {
         let mut out = Vec::new();
         put_u32(&mut out, self.contexts as u32);
         put_u16(&mut out, self.alphabet as u16);
-        out.push(self.scale_bits);
         // Omit empty contexts and infer each row's last frequency.
         // Contexts and symbols are sorted; the first index is absolute and
         // subsequent indices are encoded as strictly positive deltas.
@@ -246,8 +219,9 @@ impl StaticModel {
         let mut rd = Reader::new(data);
         let contexts = rd.u32()? as usize;
         let alphabet = rd.u16()? as usize;
-        let scale_bits = rd.u8()?;
-        let _reserved = rd.u8()?;
+        if rd.u8()? != 0 {
+            return Err(RadeltaError("nonzero reserved model byte".into()));
+        }
         if contexts == 0 || contexts > MAX_MODEL_CONTEXTS {
             return Err(RadeltaError(
                 "serialized model context count is out of range".into(),
@@ -258,12 +232,7 @@ impl StaticModel {
                 "serialized model alphabet is out of range".into(),
             ));
         }
-        if !(MIN_SCALE_BITS..=MAX_SCALE_BITS).contains(&scale_bits) {
-            return Err(RadeltaError(format!(
-                "serialized model scale_bits must be in {MIN_SCALE_BITS}..={MAX_SCALE_BITS}"
-            )));
-        }
-        let total = 1usize << scale_bits;
+        let total = TOTAL;
         if alphabet > total {
             return Err(RadeltaError(
                 "serialized model alphabet exceeds rANS total".into(),
@@ -325,7 +294,7 @@ impl StaticModel {
         if !rd.is_done() {
             return Err(RadeltaError("trailing bytes in serialized model".into()));
         }
-        Self::from_sparse_freqs(contexts, alphabet, scale_bits, freq, active_contexts)
+        Self::from_sparse_freqs(contexts, alphabet, freq, active_contexts)
     }
 }
 
@@ -527,60 +496,55 @@ mod tests {
     use super::super::block::{packed_q_decode_table, packed_r_decode_table, PACKED_INVALID};
     use super::*;
     use crate::format::{put_u16, put_u32, Reader};
-    use crate::types::{MAX_SCALE_BITS, MIN_SCALE_BITS};
 
     #[test]
-    fn compact_model_roundtrips_all_scales_and_alphabet_extremes() {
-        for scale_bits in MIN_SCALE_BITS..=MAX_SCALE_BITS {
-            let total = 1usize << scale_bits;
-            for alphabet in [1, 2, 127, 128, 256, MAX_R_ALPHABET.min(total)] {
-                let contexts = 260;
-                let mut counts = vec![0u64; contexts * alphabet];
-                counts[alphabet - 1] = 123;
+    fn compact_model_roundtrips_alphabet_extremes() {
+        let total = TOTAL;
+        for alphabet in [1, 2, 127, 128, 256, MAX_R_ALPHABET] {
+            let contexts = 260;
+            let mut counts = vec![0u64; contexts * alphabet];
+            counts[alphabet - 1] = 123;
+            for sym in 0..alphabet {
+                counts[129 * alphabet + sym] = (sym as u64 + 1) * 7;
+            }
+            counts[259 * alphabet] = 99;
+            counts[260 * alphabet - 1] += 77;
+            let model = StaticModel::from_counts(&counts, contexts, alphabet).unwrap();
+            let blob = model.serialize().unwrap();
+            assert_eq!(blob[6], 0);
+            let decoded = StaticModel::deserialize(&blob).unwrap();
+            assert_eq!(model.active_contexts, [0, 129, 259]);
+            assert_eq!(decoded.active_contexts, model.active_contexts);
+            assert_eq!(decoded.freq, model.freq);
+            assert_eq!(decoded.cum, model.cum);
+            assert_eq!(decoded.contexts, contexts);
+            assert_eq!(decoded.alphabet, alphabet);
+            let table = packed_r_decode_table(&decoded).unwrap();
+            assert_eq!(table, packed_r_decode_table(&model).unwrap());
+            for ctx in [0, 129, 259] {
                 for sym in 0..alphabet {
-                    counts[129 * alphabet + sym] = (sym as u64 + 1) * 7;
-                }
-                counts[259 * alphabet] = 99;
-                counts[260 * alphabet - 1] += 77;
-                let model =
-                    StaticModel::from_counts(&counts, contexts, alphabet, scale_bits).unwrap();
-                let blob = model.serialize().unwrap();
-                assert_eq!(blob[7], 0);
-                let decoded = StaticModel::deserialize(&blob).unwrap();
-                assert_eq!(model.active_contexts, [0, 129, 259]);
-                assert_eq!(decoded.active_contexts, model.active_contexts);
-                assert_eq!(decoded.freq, model.freq);
-                assert_eq!(decoded.cum, model.cum);
-                assert_eq!(decoded.contexts, contexts);
-                assert_eq!(decoded.alphabet, alphabet);
-                assert_eq!(decoded.scale_bits, scale_bits);
-                let table = packed_r_decode_table(&decoded).unwrap();
-                assert_eq!(table, packed_r_decode_table(&model).unwrap());
-                for ctx in [0, 129, 259] {
-                    for sym in 0..alphabet {
-                        let i = ctx * alphabet + sym;
-                        if model.freq[i] != 0 {
-                            let start = model.cum[i] as usize;
-                            let end = start + model.freq[i] as usize - 1;
-                            assert_eq!((table[ctx * total + start] & 0x1ff) as usize, sym);
-                            assert_eq!((table[ctx * total + end] & 0x1ff) as usize, sym);
-                        }
+                    let i = ctx * alphabet + sym;
+                    if model.freq[i] != 0 {
+                        let start = model.cum[i] as usize;
+                        let end = start + model.freq[i] as usize - 1;
+                        assert_eq!((table[ctx * total + start] & 0x1ff) as usize, sym);
+                        assert_eq!((table[ctx * total + end] & 0x1ff) as usize, sym);
                     }
                 }
-                assert_eq!(table[total], PACKED_INVALID);
             }
+            assert_eq!(table[total], PACKED_INVALID);
         }
-        let empty = StaticModel::from_counts(&[0; 24], 3, 8, 8).unwrap();
+        let empty = StaticModel::from_counts(&[0; 24], 3, 8).unwrap();
         assert!(empty.active_contexts.is_empty());
         let blob = empty.serialize().unwrap();
-        assert_eq!(blob.len(), 9);
+        assert_eq!(blob.len(), 8);
         assert_eq!(StaticModel::deserialize(&blob).unwrap().freq, empty.freq);
 
         let mut counts = vec![0; MAX_MODEL_CONTEXTS];
         counts[MAX_MODEL_CONTEXTS - 1] = 1;
-        let sparse = StaticModel::from_counts(&counts, MAX_MODEL_CONTEXTS, 1, 8).unwrap();
+        let sparse = StaticModel::from_counts(&counts, MAX_MODEL_CONTEXTS, 1).unwrap();
         let blob = sparse.serialize().unwrap();
-        assert_eq!(blob.len(), 13);
+        assert_eq!(blob.len(), 12);
         assert_eq!(StaticModel::deserialize(&blob).unwrap().freq, sparse.freq);
     }
 
@@ -588,7 +552,7 @@ mod tests {
         let mut blob = Vec::new();
         put_u32(&mut blob, 2);
         put_u16(&mut blob, 3);
-        blob.extend_from_slice(&[8, 0]);
+        blob.push(0);
         blob.extend_from_slice(payload);
         blob
     }
@@ -596,10 +560,9 @@ mod tests {
     #[test]
     fn compact_model_rejects_malformed_payloads() {
         let valid = model_test_blob(&[2, 0, 2, 0, 1, 2, 1, 1, 1]);
-        assert_eq!(
-            StaticModel::deserialize(&valid).unwrap().freq,
-            [1, 0, 255, 0, 256, 0]
-        );
+        let decoded = StaticModel::deserialize(&valid).unwrap();
+        assert_eq!(decoded.serialize().unwrap(), valid);
+        assert_eq!(decoded.freq, [1, 0, 511, 0, 512, 0]);
         for end in 0..valid.len() {
             assert!(
                 StaticModel::deserialize(&valid[..end]).is_err(),
@@ -616,8 +579,8 @@ mod tests {
             vec![1, 0, 4],                         // Too many symbols.
             vec![1, 0, 1, 3],                      // Symbol beyond the alphabet.
             vec![1, 0, 2, 0, 0, 1],                // Zero frequency.
-            vec![1, 0, 2, 0, 0x80, 2, 1],          // No frequency left for the last symbol.
-            vec![1, 0, 3, 0, 0xff, 1],             // Insufficient mass for two later symbols.
+            vec![1, 0, 2, 0, 0x80, 4, 1],          // No frequency left for the last symbol.
+            vec![1, 0, 3, 0, 0xff, 3],             // Insufficient mass for two later symbols.
             vec![1, 0, 2, 0, 1, 0],                // Duplicate symbol.
             vec![2, 0, 1, 0, 0, 1, 0],             // Duplicate context.
             vec![0x80, 0],                         // Overlong context count.
@@ -669,12 +632,11 @@ mod tests {
     #[test]
     fn static_model_serialization_roundtrip() {
         let counts = vec![10u64, 5, 0, 1, 0, 3, 9, 2];
-        let model = StaticModel::from_counts(&counts, 2, 4, 8).unwrap();
+        let model = StaticModel::from_counts(&counts, 2, 4).unwrap();
         let blob = model.serialize().unwrap();
         let decoded = StaticModel::deserialize(&blob).unwrap();
         assert_eq!(decoded.contexts, model.contexts);
         assert_eq!(decoded.alphabet, model.alphabet);
-        assert_eq!(decoded.scale_bits, model.scale_bits);
         assert_eq!(decoded.freq, model.freq);
         assert_eq!(decoded.cum, model.cum);
         assert!(decoded.encode.is_empty());
@@ -689,61 +651,59 @@ mod tests {
     fn reused_normalization_matches_reference_including_ties_and_overflow_counts() {
         let mut scratch = NormalizationScratch::default();
         let mut random = 0x987654321abcdef0u64;
-        for bits in MIN_SCALE_BITS..=MAX_SCALE_BITS {
-            let target = 1usize << bits;
-            for len in [1, 2, 7, 128, 256, 511] {
-                if len > target {
-                    continue;
-                }
-                for case in 0..64 {
-                    let counts: Vec<_> = (0..len)
-                        .map(|i| {
-                            random ^= random << 13;
-                            random ^= random >> 7;
-                            random ^= random << 17;
-                            match case {
-                                0 => 0,
-                                1 => u64::MAX,
-                                2 => {
-                                    if i == len / 2 {
-                                        u64::MAX
-                                    } else {
-                                        0
-                                    }
-                                }
-                                3 => {
-                                    if i == 0 {
-                                        u64::MAX
-                                    } else {
-                                        1
-                                    }
-                                }
-                                4 => 1,
-                                _ => {
-                                    if random & 3 == 0 {
-                                        0
-                                    } else {
-                                        random % 1000
-                                    }
+        let target = TOTAL;
+        for len in [1, 2, 7, 128, 256, 511] {
+            if len > target {
+                continue;
+            }
+            for case in 0..64 {
+                let counts: Vec<_> = (0..len)
+                    .map(|i| {
+                        random ^= random << 13;
+                        random ^= random >> 7;
+                        random ^= random << 17;
+                        match case {
+                            0 => 0,
+                            1 => u64::MAX,
+                            2 => {
+                                if i == len / 2 {
+                                    u64::MAX
+                                } else {
+                                    0
                                 }
                             }
-                        })
-                        .collect();
-                    let mut actual = vec![u16::MAX; len];
-                    normalize_row_into(&counts, target, &mut actual, &mut scratch).unwrap();
-                    assert_eq!(
-                        actual,
-                        reference_normalize_row(&counts, target).unwrap(),
-                        "bits={bits}, len={len}, case={case}"
-                    );
-                }
+                            3 => {
+                                if i == 0 {
+                                    u64::MAX
+                                } else {
+                                    1
+                                }
+                            }
+                            4 => 1,
+                            _ => {
+                                if random & 3 == 0 {
+                                    0
+                                } else {
+                                    random % 1000
+                                }
+                            }
+                        }
+                    })
+                    .collect();
+                let mut actual = vec![u16::MAX; len];
+                normalize_row_into(&counts, target, &mut actual, &mut scratch).unwrap();
+                assert_eq!(
+                    actual,
+                    reference_normalize_row(&counts, target).unwrap(),
+                    "len={len}, case={case}"
+                );
             }
-            let table = StaticModel::encoding_reciprocals(bits);
-            assert!(std::ptr::eq(table, StaticModel::encoding_reciprocals(bits)));
-            assert_eq!(table[0], 0);
-            for (freq, &reciprocal) in table.iter().enumerate().skip(1) {
-                assert_eq!(reciprocal, ((target as u64) << 32).div_ceil(freq as u64));
-            }
+        }
+        let table = StaticModel::encoding_reciprocals();
+        assert!(std::ptr::eq(table, StaticModel::encoding_reciprocals()));
+        assert_eq!(table[0], 0);
+        for (freq, &reciprocal) in table.iter().enumerate().skip(1) {
+            assert_eq!(reciprocal, ((target as u64) << 32).div_ceil(freq as u64));
         }
     }
 
@@ -753,12 +713,12 @@ mod tests {
         let mut freq = vec![0; counts.len()];
         normalize_row_into(
             &counts,
-            256,
+            TOTAL,
             &mut freq,
             &mut NormalizationScratch::default(),
         )
         .unwrap();
-        assert_eq!(freq.iter().map(|&v| v as usize).sum::<usize>(), 256);
+        assert_eq!(freq.iter().map(|&v| v as usize).sum::<usize>(), TOTAL);
         for (&count, &f) in counts.iter().zip(freq.iter()) {
             assert_eq!(count == 0, f == 0);
         }

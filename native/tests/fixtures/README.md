@@ -3,8 +3,8 @@
 Small Radelta and TIFF files used by the Rust test suite to check decoding,
 multidimensional handling and image input.
 
-The Radelta fixtures use format version 1 with header and block CRC-32s, compact
-probability models, block depth 2 and scale bits 10.
+The Radelta fixtures use format version 1 with header and block CRC-32s, block
+depth 2 and raw blocks. These fixtures contain no probability tables.
 Pixel values are defined by `golden_rdl1_expected` and `golden_rdm2_expected`
 in `src/codec/test_support.rs`.
 `manifest.json` records their dimensions, options and SHA-256 hashes.

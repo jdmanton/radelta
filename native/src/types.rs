@@ -8,12 +8,6 @@ pub const DEFAULT_STREAM_MEMORY_MIB: usize = 2048;
 #[doc(hidden)]
 pub const DEFAULT_BLOCK_DEPTH: usize = 4;
 
-pub(crate) const DEFAULT_SCALE_BITS: u8 = 10;
-
-pub(crate) const MIN_SCALE_BITS: u8 = 8;
-
-pub(crate) const MAX_SCALE_BITS: u8 = 11;
-
 #[derive(Debug, Clone)]
 pub struct RadeltaError(pub String);
 
@@ -28,50 +22,24 @@ impl std::error::Error for RadeltaError {}
 /// Result type returned by the safe Rust codec API.
 pub type Result<T> = std::result::Result<T, RadeltaError>;
 
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct ResolvedCodecOptions {
-    pub(crate) block_depth: usize,
-    pub(crate) scale_bits: u8,
-}
-
-pub(crate) fn resolve_codec_options(
-    block_depth: u32,
-    scale_bits: u32,
-) -> Result<ResolvedCodecOptions> {
-    let block_depth = if block_depth == 0 {
+pub(crate) fn resolve_block_depth(depth: u32) -> usize {
+    if depth == 0 {
         DEFAULT_BLOCK_DEPTH
     } else {
-        block_depth as usize
-    };
-    let scale_bits = if scale_bits == 0 {
-        DEFAULT_SCALE_BITS
-    } else {
-        u8::try_from(scale_bits)
-            .map_err(|_| RadeltaError(format!("scale_bits {scale_bits} is out of range")))?
-    };
-    if !(MIN_SCALE_BITS..=MAX_SCALE_BITS).contains(&scale_bits) {
-        return Err(RadeltaError(format!(
-            "scale_bits must be in {MIN_SCALE_BITS}..={MAX_SCALE_BITS}"
-        )));
+        depth as usize
     }
-    Ok(ResolvedCodecOptions {
-        block_depth,
-        scale_bits,
-    })
 }
 
 #[derive(Debug, Clone, Copy)]
 #[repr(C)]
 pub struct Options {
     pub block_depth: u32,
-    pub scale_bits: u32,
 }
 
 impl Default for Options {
     fn default() -> Self {
         Self {
             block_depth: DEFAULT_BLOCK_DEPTH as u32,
-            scale_bits: DEFAULT_SCALE_BITS as u32,
         }
     }
 }
@@ -87,7 +55,6 @@ impl Default for Options {
 #[repr(C)]
 pub struct LossyOptions {
     pub block_depth: u32,
-    pub scale_bits: u32,
     pub offset_adu: f64,
     pub gain_e_per_adu: f64,
     pub noise_step: f64,
@@ -97,7 +64,6 @@ impl Default for LossyOptions {
     fn default() -> Self {
         Self {
             block_depth: DEFAULT_BLOCK_DEPTH as u32,
-            scale_bits: DEFAULT_SCALE_BITS as u32,
             offset_adu: 0.0,
             gain_e_per_adu: 1.0,
             noise_step: 2.0,
@@ -277,42 +243,23 @@ mod tests {
     fn rust_default_uses_fast_decode_settings() {
         let defaults = Options::default();
         assert_eq!(defaults.block_depth, 4);
-        assert_eq!(defaults.scale_bits, DEFAULT_SCALE_BITS as u32);
 
         let lossy_defaults = LossyOptions::default();
         assert_eq!(lossy_defaults.block_depth, 4);
-        assert_eq!(lossy_defaults.scale_bits, DEFAULT_SCALE_BITS as u32);
     }
 
     #[test]
-    fn zero_block_depth_and_scale_bits_use_documented_defaults() {
+    fn zero_block_depth_uses_documented_default() {
         let dims = Dims { x: 11, y: 7, z: 4 };
         let input = structured_volume(dims);
-        let zero = Options {
-            block_depth: 0,
-            scale_bits: 0,
-        };
+        let zero = Options { block_depth: 0 };
         let explicit = Options {
             block_depth: DEFAULT_BLOCK_DEPTH as u32,
-            scale_bits: DEFAULT_SCALE_BITS as u32,
         };
         assert_eq!(
             compress_u16(&input, dims, zero).unwrap(),
             compress_u16(&input, dims, explicit).unwrap()
         );
-    }
-
-    #[test]
-    fn invalid_scale_bits_are_rejected() {
-        let dims = Dims { x: 4, y: 4, z: 2 };
-        let input = structured_volume(dims);
-        for scale_bits in [7u32, 12, 14, 15, 266] {
-            let options = Options {
-                scale_bits,
-                ..Options::default()
-            };
-            assert!(compress_u16(&input, dims, options).is_err());
-        }
     }
 
     #[test]

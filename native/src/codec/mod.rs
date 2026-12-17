@@ -1,12 +1,7 @@
 //! Pixel transforms, statistical models and independent block coding.
 
-// Dispatch once per block so the default kernel can specialize for ten-bit rANS.
-macro_rules! default_kernel {
-    ($default:expr, $kernel:ident($($args:expr),* $(,)?)) => {
-        if $default { $kernel::<true>($($args),*) } else { $kernel::<false>($($args),*) }
-    };
-}
-
+const SCALE_BITS: u32 = 9;
+const TOTAL: usize = 1 << SCALE_BITS;
 const LANES: usize = 4;
 const RANS_L: u32 = 1 << 23;
 

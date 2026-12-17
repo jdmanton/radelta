@@ -29,18 +29,17 @@ def verify_options(binaries, root):
     raw = root / "input.u16"
     pixels.astype("<u2").tofile(raw)
     count = 0
-    for bits in (0, 8, 9, 10, 11):
-        for depth in (1, 4, 8):
-            for mode in ("lossless", "lossy"):
-                encoded = []
-                for i, binary in enumerate(binaries):
-                    output = root / f"{i}.rdlt"
-                    subprocess.run([str(binary.resolve()), str(raw.resolve()), "129", "17", "9",
-                        mode, "1", str(bits), str(depth), str(output.resolve())],
-                        capture_output=True, text=True, check=True)
-                    encoded.append(output.read_bytes())
-                assert encoded[0] == encoded[1], (bits, depth, mode)
-                count += 1
+    for depth in (1, 4, 8):
+        for mode in ("lossless", "lossy"):
+            encoded = []
+            for i, binary in enumerate(binaries):
+                output = root / f"{i}.rdlt"
+                subprocess.run([str(binary.resolve()), str(raw.resolve()), "129", "17", "9",
+                    mode, "1", str(depth), str(output.resolve())],
+                    capture_output=True, text=True, check=True)
+                encoded.append(output.read_bytes())
+            assert encoded[0] == encoded[1], (depth, mode)
+            count += 1
     print(f"\n{count} option combinations produced identical bytes and passed pixel validation.", flush=True)
 
 
@@ -54,7 +53,7 @@ def main():
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--batches", type=int, default=3)
     parser.add_argument("--small-chunks", action="store_true", help="benchmark 2/32/128 KiB chunks instead of full volumes")
-    parser.add_argument("--verify-options", action="store_true", help="also compare 30 precision/depth/mode combinations")
+    parser.add_argument("--verify-options", action="store_true", help="also compare 6 depth/mode combinations")
     args = parser.parse_args()
     if args.small_chunks and args.tiff:
         parser.error("--small-chunks and --tiff select different benchmark suites")
@@ -103,7 +102,7 @@ def main():
                     encoded = args.work_dir / f"{name}-{mode}-{i}.rdlt"
                     binary = [args.baseline, args.candidate][i]
                     run = subprocess.run([str(binary.resolve()), str(raw.resolve()), str(x), str(y), str(z),
-                        mode, str(args.repeats), "10", "4", str(encoded.resolve())],
+                        mode, str(args.repeats), "4", str(encoded.resolve())],
                         text=True, capture_output=True, check=True)
                     (args.work_dir / f"{name}-{mode}-{i}-{batch}.csv").write_text(run.stdout)
                     samples[i].extend(dict(row) for row in csv.DictReader(io.StringIO(run.stdout)))

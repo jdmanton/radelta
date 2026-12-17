@@ -961,11 +961,12 @@ mod tests {
             c: 1,
             t: 2,
         };
-        let options = Options {
-            scale_bits: 99,
-            ..Options::default()
+        // Valid calibration, but the input exceeds the quantizer's range.
+        let options = LossyOptions {
+            noise_step: 0.001,
+            ..LossyOptions::default()
         };
-        let mut writer = RadeltaStreamWriter::create_lossless(&path, d, options, 64).unwrap();
+        let mut writer = RadeltaStreamWriter::create_lossy(&path, d, options, 64).unwrap();
         assert!(writer.pending_limit > 0);
         let temporary = writer.pending_output.path().to_owned();
         let result = writer

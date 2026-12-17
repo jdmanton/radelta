@@ -61,7 +61,7 @@ fn help_version_and_argument_errors_are_distinct_from_io_failures() {
     for args in [
         vec!["encod"],
         vec!["encode"],
-        vec!["encode", "missing.tif", "--scale-bits", "7"],
+        vec!["encode", "missing.tif", "--scale-bits", "9"],
         vec!["encode", "missing.tif", "--block-depth", "0"],
         vec!["encode", "missing.tif", "--threads", "0"],
         vec!["encode", "missing.tif", "--t", "0"],
@@ -267,7 +267,7 @@ fn info_reads_headers_without_verifying_pixels() {
     let json = success(run(&["info", "--quiet", "--json", many]));
     assert_eq!(json.lines().count(), 1);
     assert!(json.contains(r#""format":"RDM2","version":1"#));
-    assert!(json.contains(r#""units":4,"block_depth":2,"scale_bits":10"#));
+    assert!(json.contains(r#""units":4,"block_depth":2,"scale_bits":9"#));
     assert!(json.contains(r#""uncompressed_bytes":480,"#));
     assert!(json.contains(r#""calibration":null"#));
 

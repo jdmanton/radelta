@@ -86,14 +86,14 @@ fn checksummed_volume_headers_cannot_request_absent_block_indexes() {
         let lossy = &bytes[..4] == b"RDLQ";
         bytes[16..20].copy_from_slice(&(1u32 << 28).to_le_bytes());
         bytes[20..24].copy_from_slice(&1u32.to_le_bytes());
-        let count_offset = if lossy { 59 } else { 39 };
+        let count_offset = if lossy { 58 } else { 38 };
         bytes[count_offset..count_offset + 4].copy_from_slice(&(1u32 << 28).to_le_bytes());
-        let q_offset = if lossy { 55 } else { 31 };
+        let q_offset = if lossy { 54 } else { 30 };
         let q = u32::from_le_bytes(bytes[q_offset..q_offset + 4].try_into().unwrap()) as usize;
         let r = if lossy {
             0
         } else {
-            u32::from_le_bytes(bytes[35..39].try_into().unwrap()) as usize
+            u32::from_le_bytes(bytes[34..38].try_into().unwrap()) as usize
         };
         let end = count_offset + 4 + q + r;
         let mut crc = crc32fast::Hasher::new();

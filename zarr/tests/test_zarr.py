@@ -190,7 +190,7 @@ class CodecTests(NativeCase):
         for axes in ("c", "zzxy", "abc", "tzx"):
             with self.assertRaises(ValueError):
                 RadeltaCodec(axes)
-        for opts in ({"noise_step": 0}, {"gain_e_per_adu": float("nan")}, {"scale_bits": 12}, {"context": "mean"}):
+        for opts in ({"noise_step": 0}, {"gain_e_per_adu": float("nan")}, {"scale_bits": 9}, {"context": "mean"}):
             with self.assertRaises(ValueError):
                 RadeltaCodec("zyx", **opts)
         g = zarr.open_group(self.path/"huge", mode="w", zarr_format=3)

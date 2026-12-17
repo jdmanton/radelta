@@ -251,23 +251,20 @@ pub struct Inspection {
     pub file_bytes: u64,
     pub units: usize,
     pub block_depth: Option<usize>,
-    pub scale_bits: Option<u8>,
     pub calibration: Option<[f64; 3]>,
 }
 
 impl Inspection {
     fn observe(&mut self, header: &[u8], len: u64) -> Result<(), String> {
-        let (depth, bits, camera) =
+        let (depth, camera) =
             crate::codec::inspect_settings(header, len).map_err(|e| e.to_string())?;
         if self.units == 0 {
             self.block_depth = Some(depth);
-            self.scale_bits = Some(bits);
             if header.starts_with(MAGIC_LOSSY) {
                 self.calibration = Some(camera);
             }
         } else {
             self.block_depth = self.block_depth.filter(|&v| v == depth);
-            self.scale_bits = self.scale_bits.filter(|&v| v == bits);
             self.calibration = self.calibration.filter(|&v| v == camera);
         }
         self.units += 1;
@@ -306,9 +303,9 @@ pub(super) fn open_index(
     let size = if summary.is_none() {
         PAYLOAD_HEADER_BYTES as usize
     } else if lossy_mode {
-        63
+        62
     } else {
-        43
+        42
     };
     if let Some(info) = &mut summary {
         info.magic = magic;
@@ -341,7 +338,7 @@ pub(super) fn open_index(
             if len < size as u64 {
                 return Err("truncated Radelta volume header".into());
             }
-            let header = index_prefix::<63>(&mut file, 0, size).map_err(|e| e.to_string())?;
+            let header = index_prefix::<62>(&mut file, 0, size).map_err(|e| e.to_string())?;
             info.observe(&header[..size], len)?;
         }
         let lossy = &magic == MAGIC_LOSSY;
@@ -399,7 +396,7 @@ pub(super) fn open_index(
             .map_err(|_| "cannot allocate Radelta volume index")?;
         for _ in 0..nvol {
             let prefix =
-                index_prefix::<71>(&mut file, cursor, 8 + size).map_err(|e| e.to_string())?;
+                index_prefix::<70>(&mut file, cursor, 8 + size).map_err(|e| e.to_string())?;
             let mut rd = Reader::new(&prefix);
             let slen = rd.u64().map_err(|e| e.to_string())?;
             let off = cursor
@@ -488,7 +485,7 @@ pub(super) fn open_index(
             .map_err(|_| "cannot allocate Radelta chunk index")?;
         for index in 0..nchunks_usize {
             let prefix =
-                index_prefix::<87>(&mut file, cursor, 24 + size).map_err(|e| e.to_string())?;
+                index_prefix::<86>(&mut file, cursor, 24 + size).map_err(|e| e.to_string())?;
             let mut rd = Reader::new(&prefix);
             let t = rd.u32().map_err(|e| e.to_string())? as usize;
             let c = rd.u32().map_err(|e| e.to_string())? as usize;

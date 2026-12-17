@@ -9,7 +9,7 @@ use std::{fs, time::Instant};
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = std::env::args().collect();
     if args.len() < 7 {
-        return Err("usage: benchmark_codec RAW X Y Z lossless|lossy REPEATS [BITS=10] [BLOCK_DEPTH=4] [OUTPUT]".into());
+        return Err("usage: benchmark_codec RAW X Y Z lossless|lossy REPEATS [BLOCK_DEPTH=4] [OUTPUT]".into());
     }
     let dims = Dims {
         x: args[2].parse()?,
@@ -26,11 +26,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Err("repeats must be positive".into());
     }
     let options = Options {
-        scale_bits: args.get(7).map_or(Ok(10), |s| s.parse())?,
-        block_depth: args.get(8).map_or(Ok(4), |s| s.parse())?,
+        block_depth: args.get(7).map_or(Ok(4), |s| s.parse())?,
     };
     let calibration = LossyOptions {
-        scale_bits: options.scale_bits,
         block_depth: options.block_depth,
         offset_adu: 0.,
         gain_e_per_adu: 0.46,
@@ -89,7 +87,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         last = encoded;
     }
-    if let Some(path) = args.get(9) {
+    if let Some(path) = args.get(8) {
         fs::write(path, last)?;
     }
     Ok(())

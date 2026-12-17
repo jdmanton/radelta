@@ -12,7 +12,7 @@ HANDLE = ct.c_void_p
 
 
 class Options(ct.Structure):
-    _fields_ = [("block_depth", ct.c_uint32), ("scale_bits", ct.c_uint32)]
+    _fields_ = [("block_depth", ct.c_uint32)]
 
 
 class LossyOptions(ct.Structure):

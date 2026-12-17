@@ -68,10 +68,10 @@ model is the zero-remainder identity.
 Radelta learns static q and r histograms in a first pass. Each non-empty histogram is normalized to
 
 ```text
-M = 1 << scale_bits
+M = 1 << 9 = 512
 ```
 
-with a default `scale_bits` of 10. Supported values are 8–11.
+Precision is fixed. No precision byte is stored in the volume or model headers.
 
 Only nonzero frequencies are serialized. The symbols are then coded with byte-rANS using four interleaved states:
 
@@ -97,7 +97,6 @@ Header:
 | block depth | `u32` |
 | q maximum | `u16` |
 | r maximum | `u16` |
-| scale bits | `u8` |
 | rANS lanes | `u8` |
 | reserved | `u8` |
 | q-model length | `u32` |
@@ -255,7 +254,6 @@ A probability model begins with:
 | --- | --- |
 | number of contexts | `u32` |
 | alphabet size | `u16` |
-| scale bits | `u8` |
 | reserved (zero) | `u8` |
 
 The remaining fields are canonical unsigned
@@ -267,7 +265,7 @@ First write the number of nonempty contexts. For each nonempty context in
 ascending order, write its index delta and number of nonzero symbols. For each
 nonzero symbol in ascending order, write its index delta and normalized
 frequency, except that the final frequency is inferred as
-`(1 << scale_bits) - sum(previous frequencies)`. The first context index is
+`512 - sum(previous frequencies)`. The first context index is
 absolute; later context deltas must be positive. Symbol indices follow the same
 rule, restarting at zero for each row. Empty contexts and zero-frequency symbols
 are omitted.
@@ -275,10 +273,10 @@ are omitted.
 Model bounds, index uniqueness, positive frequencies, and row totals are
 validated when reading the model. All six container types use format version
 `1`. The predictor is fixed to Mean. In RDL1 and RDLQ the reserved byte
-occupies offset 30. The RDL1 q-model length and RDLQ camera offset both
-start at offset 31. Multidimensional and
-streaming containers embed version 1 volumes. Earlier pre-release files with
-a context selector also used version 1 and are incompatible.
+occupies offset 29. The RDL1 q-model length and RDLQ camera offset both
+start at offset 30. Multidimensional and streaming containers embed version 1
+volumes. The version number alone cannot distinguish incompatible experimental
+files that stored a context selector or probability precision.
 
 ## Opaque metadata (all containers)
 

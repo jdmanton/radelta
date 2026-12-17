@@ -10,7 +10,7 @@ from ._native import Options, LossyOptions, U8, bytes_buffer, library, metadata_
 
 
 def compress(array, axes=None, *, lossy=False, offset_adu=None, gain_e_per_adu=None,
-             noise_step=2., block_depth=4, scale_bits=10, metadata=b""):
+             noise_step=2., block_depth=4, metadata=b""):
     """Return standard Radelta bytes, preserving uint8/uint16 shape, axes and byte order.
 
     Arrays may be non-contiguous. Axes default to YX/ZYX/CZYX/TCZYX by rank.
@@ -19,12 +19,12 @@ def compress(array, axes=None, *, lossy=False, offset_adu=None, gain_e_per_adu=N
     array = np.asarray(array)
     shape, axes, dtype = layout(array.shape, axes, array.dtype)
     offset, gain, step = calibration(lossy, offset_adu, gain_e_per_adu, noise_step)
-    depth, bits = operator.index(block_depth), operator.index(scale_bits)
-    if not 0 <= depth <= 0xffffffff or (bits != 0 and not 8 <= bits <= 11):
-        raise ValueError("Invalid block_depth or scale_bits")
+    depth = operator.index(block_depth)
+    if not 0 <= depth <= 0xffffffff:
+        raise ValueError("Invalid block_depth")
     source = np.require(canonical_array(array, axes), dtype=np.uint16, requirements=["C", "A"])
-    options = Options(depth, bits)
-    lossy_options = LossyOptions(depth, bits, offset, gain, step)
+    options = Options(depth)
+    lossy_options = LossyOptions(depth, offset, gain, step)
     output, size = U8(), ct.c_size_t()
     dll = library()
     t, c, z, y, x = source.shape

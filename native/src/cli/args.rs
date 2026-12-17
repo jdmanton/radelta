@@ -212,17 +212,12 @@ pub struct CodecArgs {
     #[arg(long, default_value = "4", value_parser = clap::value_parser!(u32).range(1..), value_name = "N")]
     #[arg(help_heading = "Codec options")]
     pub block_depth: u32,
-    /// rANS probability precision (8 to 11 bits)
-    #[arg(long, default_value = "10", value_parser = clap::value_parser!(u32).range(8..=11), value_name = "N")]
-    #[arg(help_heading = "Codec options")]
-    pub scale_bits: u32,
 }
 
 impl CodecArgs {
     pub fn options(&self) -> Options {
         Options {
             block_depth: self.block_depth,
-            scale_bits: self.scale_bits,
         }
     }
 }
@@ -252,7 +247,6 @@ impl Calibration {
         let o = codec.options();
         LossyOptions {
             block_depth: o.block_depth,
-            scale_bits: o.scale_bits,
             offset_adu: self.offset_adu,
             gain_e_per_adu: self
                 .gain_e_per_adu

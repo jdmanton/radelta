@@ -13,15 +13,12 @@ use crate::format::{
     RAW_RECORD_BYTES, VERSION,
 };
 use crate::metadata;
-use crate::types::{
-    Dims, RadeltaError, Result, DEFAULT_SCALE_BITS, MAX_SCALE_BITS, MIN_SCALE_BITS,
-};
+use crate::types::{Dims, RadeltaError, Result};
 use rayon::prelude::*;
 
 struct ParsedLosslessStream<'a> {
     dims: Dims,
     block_depth: usize,
-    scale_bits: u8,
     q_alphabet: usize,
     q_model: Option<StaticModel>,
     r_model: Option<StaticModel>,
@@ -31,7 +28,6 @@ struct ParsedLosslessStream<'a> {
 struct FixedHeader {
     dims: Dims,
     block_depth: usize,
-    scale_bits: u8,
     q_max: usize,
     r_max: usize,
     q_model_len: usize,
@@ -42,7 +38,7 @@ struct FixedHeader {
 
 // Stop before the probability models. The regular decoder consumes the same
 // fixed fields and subsequently verifies the model and block checksums.
-pub(crate) fn inspect_settings(data: &[u8], len: u64) -> Result<(usize, u8, [f64; 3])> {
+pub(crate) fn inspect_settings(data: &[u8], len: u64) -> Result<(usize, [f64; 3])> {
     let mut rd = Reader::new(data);
     let h = if data.starts_with(MAGIC_LOSSY) {
         lossy_header(&mut rd)?
@@ -57,7 +53,7 @@ pub(crate) fn inspect_settings(data: &[u8], len: u64) -> Result<(usize, u8, [f64
     if len < minimum {
         return Err(RadeltaError("truncated Radelta volume".into()));
     }
-    Ok((h.block_depth, h.scale_bits, h.calibration))
+    Ok((h.block_depth, h.calibration))
 }
 
 fn lossless_header(rd: &mut Reader<'_>) -> Result<FixedHeader> {
@@ -95,12 +91,6 @@ fn lossless_header(rd: &mut Reader<'_>) -> Result<FixedHeader> {
             "RDL1 r maximum is inconsistent with q maximum".into(),
         ));
     }
-    let scale_bits = rd.u8()?;
-    if !(MIN_SCALE_BITS..=MAX_SCALE_BITS).contains(&scale_bits) {
-        return Err(RadeltaError(format!(
-            "RDL1 scale_bits must be in {MIN_SCALE_BITS}..={MAX_SCALE_BITS}"
-        )));
-    }
     let lanes = rd.u8()? as usize;
     if lanes != LANES {
         return Err(RadeltaError(format!("unsupported lane count {lanes}")));
@@ -118,7 +108,6 @@ fn lossless_header(rd: &mut Reader<'_>) -> Result<FixedHeader> {
     Ok(FixedHeader {
         dims,
         block_depth,
-        scale_bits,
         q_max,
         r_max,
         q_model_len,
@@ -134,7 +123,6 @@ fn parse_lossless_stream(data: &[u8]) -> Result<ParsedLosslessStream<'_>> {
     let FixedHeader {
         dims,
         block_depth,
-        scale_bits,
         q_max,
         r_max,
         q_model_len,
@@ -152,9 +140,6 @@ fn parse_lossless_stream(data: &[u8]) -> Result<ParsedLosslessStream<'_>> {
     } else {
         let q_model = StaticModel::deserialize(q_model_blob)?;
         let r_model = StaticModel::deserialize(r_model_blob)?;
-        if q_model.scale_bits != scale_bits || r_model.scale_bits != scale_bits {
-            return Err(RadeltaError("model/header scale-bit mismatch".into()));
-        }
         if q_model.alphabet != q_alphabet
             || r_model.contexts != q_alphabet
             || r_model.alphabet != r_alphabet
@@ -238,7 +223,6 @@ fn parse_lossless_stream(data: &[u8]) -> Result<ParsedLosslessStream<'_>> {
     Ok(ParsedLosslessStream {
         dims,
         block_depth,
-        scale_bits,
         q_alphabet,
         q_model,
         r_model,
@@ -276,8 +260,6 @@ fn decode_lossless_stream_into(stream: &ParsedLosslessStream<'_>, out: &mut [u16
     let tables = PackedDecodeTables {
         q: &q_table,
         r: &r_table,
-        total: 1 << stream.scale_bits,
-        scale_bits: stream.scale_bits,
     };
 
     out.par_chunks_mut(nominal_chunk_voxels)
@@ -293,10 +275,7 @@ fn decode_lossless_stream_into(stream: &ParsedLosslessStream<'_>, out: &mut [u16
                 }
                 return Ok(());
             }
-            default_kernel!(
-                stream.scale_bits == DEFAULT_SCALE_BITS,
-                decode_block_into_packed(block, stream.dims, stream.q_alphabet, &tables, chunk,)
-            )
+            decode_block_into_packed(block, stream.dims, stream.q_alphabet, &tables, chunk)
         })?;
 
     Ok(stream.dims)
@@ -365,12 +344,6 @@ fn lossy_header(rd: &mut Reader<'_>) -> Result<FixedHeader> {
         ));
     }
     let _reserved_q = rd.u16()?;
-    let scale_bits = rd.u8()?;
-    if !(MIN_SCALE_BITS..=MAX_SCALE_BITS).contains(&scale_bits) {
-        return Err(RadeltaError(format!(
-            "RDLQ scale_bits must be in {MIN_SCALE_BITS}..={MAX_SCALE_BITS}"
-        )));
-    }
     let lanes = rd.u8()? as usize;
     if lanes != LANES {
         return Err(RadeltaError(format!("unsupported lane count {lanes}")));
@@ -398,7 +371,6 @@ fn lossy_header(rd: &mut Reader<'_>) -> Result<FixedHeader> {
     Ok(FixedHeader {
         dims,
         block_depth,
-        scale_bits,
         q_max,
         r_max: 0,
         q_model_len,
@@ -414,7 +386,6 @@ fn parse_lossy_stream(data: &[u8]) -> Result<ParsedLossyStream<'_>> {
     let FixedHeader {
         dims,
         block_depth,
-        scale_bits,
         q_max,
         q_model_len,
         nblocks,
@@ -428,9 +399,6 @@ fn parse_lossy_stream(data: &[u8]) -> Result<ParsedLossyStream<'_>> {
         None
     } else {
         let q_model = StaticModel::deserialize(q_model_blob)?;
-        if q_model.scale_bits != scale_bits {
-            return Err(RadeltaError("model/header scale-bit mismatch".into()));
-        }
         if q_model.alphabet != q_alphabet || q_model.contexts != q_context_count(q_alphabet) {
             return Err(RadeltaError("lossy q model/header shape mismatch".into()));
         }
@@ -536,8 +504,6 @@ fn decode_lossy_stream_into(stream: &ParsedLossyStream<'_>, out: &mut [u16]) -> 
     let tables = PackedDecodeTables {
         q: &q_table,
         r: &[],
-        total: stream.q_model.as_ref().map_or(0, |m| m.total),
-        scale_bits: stream.q_model.as_ref().map_or(0, |m| m.scale_bits),
     };
     out.par_chunks_mut(chunk_voxels)
         .zip(stream.blocks.par_iter())
@@ -554,10 +520,7 @@ fn decode_lossy_stream_into(stream: &ParsedLossyStream<'_>, out: &mut [u16]) -> 
             }
             // Context prediction needs q throughout this block. Reconstruct only
             // after all its q symbols are decoded; blocks are independent.
-            default_kernel!(
-                tables.scale_bits == DEFAULT_SCALE_BITS,
-                decode_q_block_into_packed(block, stream.dims, stream.q_alphabet, &tables, chunk,)
-            )?;
+            decode_q_block_into_packed(block, stream.dims, stream.q_alphabet, &tables, chunk)?;
             for pixel in chunk {
                 *pixel = stream.reconstruction[*pixel as usize];
             }
@@ -754,7 +717,7 @@ mod tests {
         assert!(stream.blocks.iter().all(|b| b.raw));
         assert!(stream.q_model.is_none() && stream.r_model.is_none());
         assert_eq!(stats.model_bytes, 0);
-        assert_eq!(encoded.len(), input.len() * 2 + 47 + 3 * RAW_RECORD_BYTES);
+        assert_eq!(encoded.len(), input.len() * 2 + 46 + 3 * RAW_RECORD_BYTES);
         assert_eq!(decompress_u16(&encoded).unwrap().0, input);
         let mut direct = vec![0; input.len()];
         decompress_u16_into(&encoded, &mut direct).unwrap();
@@ -769,15 +732,7 @@ mod tests {
         let dims = Dims { x: 1, y: 1, z: 257 };
         let mut input = vec![0; dims.voxels().unwrap()];
         input[256] = 54321;
-        let encoded = compress_u16(
-            &input,
-            dims,
-            Options {
-                block_depth: 128,
-                ..Options::default()
-            },
-        )
-        .unwrap();
+        let encoded = compress_u16(&input, dims, Options { block_depth: 128 }).unwrap();
         let stream = parse_lossless_stream(&encoded).unwrap();
         assert_eq!(
             stream.blocks.iter().map(|b| b.raw).collect::<Vec<_>>(),
@@ -830,7 +785,7 @@ mod tests {
         let stream = parse_lossy_stream(&encoded).unwrap();
         assert!(stream.blocks.iter().all(|b| b.raw));
         assert!(stream.q_model.is_none());
-        assert_eq!(encoded.len(), input.len() + 67 + 2 * RAW_RECORD_BYTES);
+        assert_eq!(encoded.len(), input.len() + 66 + 2 * RAW_RECORD_BYTES);
         let expected: Vec<_> = input
             .iter()
             .map(|&v| lossy_reconstruct(lossy_quantize(v, 0.0, 1.0, 2.0) as u8, 0.0, 1.0, 2.0))
