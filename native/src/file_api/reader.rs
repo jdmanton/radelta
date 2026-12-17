@@ -96,6 +96,12 @@ impl RadeltaFileHandle {
         self.decode_pixels(self.unit_at(t, c, z)?)
     }
 
+    /// Return dimensions only for files eligible for exact source comparison.
+    #[doc(hidden)]
+    pub fn lossless_dims(&self) -> Option<crate::Dims5> {
+        (self.flags & super::index::RADELTA_FILE_FLAG_LOSSY == 0).then_some(self.dims)
+    }
+
     pub fn info(&self) -> RadeltaFileInfo {
         RadeltaFileInfo {
             nx: self.dims.x as u32,

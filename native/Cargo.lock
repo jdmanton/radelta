@@ -250,7 +250,7 @@ dependencies = [
 
 [[package]]
 name = "radelta"
-version = "0.9.4"
+version = "0.10.0"
 dependencies = [
  "clap",
  "crc32fast",

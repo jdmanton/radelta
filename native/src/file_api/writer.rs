@@ -473,16 +473,23 @@ impl RadeltaStreamWriter {
     }
 
     pub fn finish(&mut self) -> std::result::Result<(), String> {
-        self.finish_impl(true)
+        self.finish_checked(true, |_, _| Ok(()))
     }
 
     /// Finish without replacing an existing destination, including one created
     /// while encoding was in progress. Other writer APIs retain replacement.
     pub fn finish_no_replace(&mut self) -> std::result::Result<(), String> {
-        self.finish_impl(false)
+        self.finish_checked(false, |_, _| Ok(()))
     }
 
-    fn finish_impl(&mut self, replace: bool) -> std::result::Result<(), String> {
+    /// Run a read-only check on the flushed temporary file before publication.
+    /// A failed check is terminal, including for subsequent calls to finish.
+    #[doc(hidden)]
+    pub fn finish_checked(
+        &mut self,
+        replace: bool,
+        check: impl FnOnce(&std::path::Path, &[u8]) -> Result<(), String>,
+    ) -> Result<(), String> {
         if let Some(e) = &self.failed {
             return Err(e.clone());
         }
@@ -506,8 +513,12 @@ impl RadeltaStreamWriter {
                 self.written_chunks, self.expected_chunks
             ));
         }
+        // No more planes can be accepted. Release the recycled input buffer
+        // before the optional readback allocates a decoded chunk.
+        self.chunk_pixels = Vec::new();
         let result = crate::metadata::finish_new_file_metadata(&mut self.out, &self.metadata)
             .map_err(|e| e.to_string())
+            .and_then(|()| check(self.pending_output.path(), &self.metadata))
             .and_then(|()| {
                 if replace {
                     self.pending_output.publish()

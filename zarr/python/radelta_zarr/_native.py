@@ -10,7 +10,7 @@ import zlib
 
 import numpy as np
 
-VERSION = "0.9.4"
+VERSION = "0.10.0"
 CODEC_ID = "radelta.radelta"
 _FRAME = struct.Struct("<4sBBHQI")
 MAX_CHUNK_BYTES = (1 << 32) - 1

@@ -134,7 +134,7 @@ fn pyramids_keep_nested_pixels_metadata_and_follow_their_parent_when_reordered()
         for streaming in [false, true] {
             let mut cmd = Command::new(env!("CARGO_BIN_EXE_radelta"));
             cmd.arg("--force");
-            cmd.arg("encode").arg(&input).arg(&encoded);
+            cmd.args(["encode", "--verify"]).arg(&input).arg(&encoded);
             if streaming {
                 cmd.arg("--stream");
             }

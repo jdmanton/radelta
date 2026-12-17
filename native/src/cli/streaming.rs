@@ -17,6 +17,7 @@ pub(super) fn encode_streaming_lossless(
     opts: Options,
     ds: &DatasetArgs,
     info: &StreamingDataset,
+    verify: bool,
 ) -> Result<(), String> {
     let writer = radelta_native::RadeltaStreamWriter::create_lossless(
         output,
@@ -24,7 +25,7 @@ pub(super) fn encode_streaming_lossless(
         opts,
         ds.memory_mib,
     )?;
-    encode_streaming(input, output, ds, info, writer)
+    encode_streaming(input, output, ds, info, writer, verify)
 }
 
 pub(super) fn encode_streaming_lossy(
@@ -40,7 +41,7 @@ pub(super) fn encode_streaming_lossy(
         opts,
         ds.memory_mib,
     )?;
-    encode_streaming(input, output, ds, info, writer)?;
+    encode_streaming(input, output, ds, info, writer, false)?;
     report!(
         "offset={:.6} ADU, gain={:.6} e-/ADU, noise-step={:.6}",
         opts.offset_adu,
@@ -56,6 +57,7 @@ fn encode_streaming(
     ds: &DatasetArgs,
     info: &StreamingDataset,
     mut writer: radelta_native::RadeltaStreamWriter,
+    verify: bool,
 ) -> Result<(), String> {
     let d = info.layout.dims;
     let chunk_z = writer.chunk_depth();
@@ -128,14 +130,19 @@ fn encode_streaming(
     report(&writer, true)?;
     report!("Saving TIFF metadata...");
     std::io::stdout().flush().map_err(|e| e.to_string())?;
-    writer.set_metadata(tiff_metadata::capture(input, &info.layout)?)?;
-    if FORCE.load(std::sync::atomic::Ordering::Relaxed) {
-        writer.finish()?;
-    } else {
-        writer.finish_no_replace()?;
-    }
+    writer.set_metadata(tiff_metadata::capture(input, &info.layout, verify)?)?;
+    let replace = FORCE.load(std::sync::atomic::Ordering::Relaxed);
+    let mut check_time = std::time::Duration::ZERO;
+    writer.finish_checked(replace, |path, metadata| {
+        if verify {
+            let check_start = Instant::now();
+            super::verify::compare(input, path, info, metadata)?;
+            check_time = check_start.elapsed();
+        }
+        Ok(())
+    })?;
     let total = fs::metadata(output).map_err(|e| e.to_string())?.len() as usize;
-    let secs = start.elapsed().as_secs_f64();
+    let secs = start.elapsed().saturating_sub(check_time).as_secs_f64();
     report!("Wrote {} ({:.3} MiB)", output.display(), mib(total));
     report!(
         "Shape T,C,Z,Y,X: {}, {}, {}, {}, {}",

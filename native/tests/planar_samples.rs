@@ -268,6 +268,7 @@ fn planar_round_trip(extra: &[&str], name: &str) {
         },
     );
     let mut args = vec!["encode", input.to_str().unwrap(), encoded.to_str().unwrap()];
+    args.push("--verify");
     args.extend_from_slice(extra);
     let output = run_ok(&args);
     let stdout = String::from_utf8_lossy(&output.stdout);

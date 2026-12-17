@@ -6,7 +6,19 @@ It works with TIFF stacks, ImageJ/Fiji, Python/NumPy, HDF5 and OME-Zarr, and off
 - **Lossless** (default): every pixel is restored exactly.
 - **Calibrated lossy**: discards detail smaller than the photon shot noise, using your camera's offset and gain, for much smaller files.
 
+## Upgrading to 0.10.0
 
+**Keep your previous reader until you have migrated and checked your data.**
+The new stream and codec layouts are incompatible with earlier releases,
+including files marked format version 1. For files written with 0.9.4,
+use the [0.9.4 release](https://github.com/jdmanton/radelta/releases/tag/v0.9.4)
+to export them before upgrading. Use the matching plugin for HDF5 or Zarr.
+
+For a lossless TIFF archive, re-encode the original TIFF if available.
+Otherwise, decode the old archive with its original reader, then run
+`radelta encode restored.tif migrated.rdlt --verify` with 0.10.0.
+Keep the old archive until you have checked the result. For previously
+lossy data, use lossless encoding to avoid a second quantisation step.
 
 ## Contents
 
@@ -108,7 +120,7 @@ On Linux, the HDF5 wheel needs glibc 2.34+ (Ubuntu 22.04 or later); the others n
 
 ```sh
 # Lossless
-radelta encode stack.tif stack.rdlt
+radelta encode stack.tif stack.rdlt --verify  # optional source comparison
 radelta info stack.rdlt
 radelta verify stack.rdlt
 radelta decode stack.rdlt restored.tif

@@ -115,6 +115,7 @@ pub(super) fn capture(
     path: &Path,
     dec: &mut Decoder<BufReader<File>>,
     budget: &mut usize,
+    verify: bool,
 ) -> Result<Vec<Image>, String> {
     let mut ancestors = HashSet::new();
     if let Some(pointer) = dec.ifd_pointer() {
@@ -122,7 +123,7 @@ pub(super) fn capture(
     }
     offsets(dec)?
         .into_iter()
-        .map(|offset| capture_image(path, offset, budget, &mut ancestors, 0))
+        .map(|offset| capture_image(path, offset, budget, &mut ancestors, 0, verify))
         .collect()
 }
 
@@ -132,6 +133,7 @@ fn capture_image(
     budget: &mut usize,
     ancestors: &mut HashSet<u64>,
     depth: usize,
+    verify: bool,
 ) -> Result<Image, String> {
     if depth >= 16 || offset == 0 || !ancestors.insert(offset) {
         return Err("invalid, cyclic or excessively nested TIFF SubIFDs".into());
@@ -198,11 +200,22 @@ fn capture_image(
         Options::default(),
     )
     .map_err(|e| e.to_string())?;
+    if verify {
+        // Compare while the original SubIFD is available. The entire metadata
+        // payload (including these encoded bytes) is checked again on disk.
+        let (decoded, dims) =
+            radelta_native::decompress_u16(&encoded).map_err(|e| e.to_string())?;
+        if (dims.x, dims.y, dims.z) != (x, y, 1) || decoded != pixels {
+            return Err(format!(
+                "verification failed for TIFF SubIFD at byte {offset}"
+            ));
+        }
+    }
     drop(pixels);
     charge(budget, encoded.len())?;
     let children = offsets(&mut dec)?
         .into_iter()
-        .map(|offset| capture_image(path, offset, budget, ancestors, depth + 1))
+        .map(|offset| capture_image(path, offset, budget, ancestors, depth + 1, verify))
         .collect::<Result<_, _>>()?;
     ancestors.remove(&offset);
     Ok(Image {

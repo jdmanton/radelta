@@ -5,7 +5,7 @@ The executable is named `radelta` (`radelta.exe` on Windows). It reads unsigned 
 ## Commands
 
 ```text
-radelta encode INPUT.tif [OUTPUT.rdlt] [options]
+radelta encode INPUT.tif [OUTPUT.rdlt] [--verify] [options]
 radelta encode-lossy INPUT.tif [OUTPUT.rdlt] --offset-adu O (--gain-e-per-adu G | --gain-adu-per-e G) [options]
 radelta decode INPUT.rdlt [OUTPUT.tif] [--page-order TCZ] [--memory-mib N]
 radelta info INPUT.rdlt [--json]
@@ -79,6 +79,31 @@ radelta decode output.rdlt restored.tif --metadata-limit-mib 2048
 ```
 
 The setting applies to that invocation and is not saved in the file.
+
+## Compare lossless output with its source
+
+```bash
+radelta encode stack.tif archive.rdlt --verify
+radelta encode large.ome.tif --stream --verify --memory-mib 2048
+```
+
+With `--verify`, the lossless encoder flushes its temporary file and reopens
+it before publishing. It checks dimensions, sample width, plane mapping and
+the exact captured metadata bytes. It rereads the input TIFF and compares
+every decoded sample in TCZYX order. A mismatch reports zero-based
+coordinates and both values. Each nested SubIFD is compared during capture,
+then its compressed representation is checked as part of the saved metadata.
+
+This adds a read of both files and a full decode. Keep the source unchanged
+during encoding. The comparison holds one decoded XYZ volume or streaming
+chunk at a time, plus a TIFF plane, encoded data, index and metadata.
+`--quiet` suppresses success reports. A read or comparison error exits with
+status 1 and discards the temporary file, preserving an existing destination
+even with `--force`. No TIFF export or byte-for-byte TIFF comparison is made.
+
+`--verify` is off by default and unavailable for `encode-lossy`. Use
+`radelta verify archive.rdlt --decode` to test an existing file independently
+of its source, including lossy files.
 
 ## Verify a file
 

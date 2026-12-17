@@ -187,7 +187,7 @@ fn byte_pixels(pixels: &[u16]) -> Vec<u8> {
     pixels.iter().map(|&v| v.min(255) as u8).collect()
 }
 
-pub fn capture(path: &Path, layout: &ResolvedLayout) -> Result<Vec<u8>, String> {
+pub fn capture(path: &Path, layout: &ResolvedLayout, verify: bool) -> Result<Vec<u8>, String> {
     let d = layout.dims;
     d.voxels().map_err(|e| e.to_string())?;
     let pages = d.t * d.c * d.z;
@@ -228,7 +228,7 @@ pub fn capture(path: &Path, layout: &ResolvedLayout) -> Result<Vec<u8>, String> 
     let mut budget = limit - out.len() - 8;
     loop {
         let samples = page_samples(&mut dec)?;
-        let levels = pyramids::capture(path, &mut dec, &mut budget)?;
+        let levels = pyramids::capture(path, &mut dec, &mut budget, verify)?;
         if !levels.is_empty()
             && (samples > 1
                 || desc

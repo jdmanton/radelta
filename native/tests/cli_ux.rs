@@ -337,3 +337,40 @@ fn non_utf8_paths_are_supported() {
     let input = std::ffi::OsString::from_vec(b"-image-\xff.tif".to_vec());
     check_filename(&input, "non-utf8");
 }
+
+#[test]
+fn verified_encode_preserves_output_bytes_and_rejects_lossy_usage() {
+    let root = std::env::temp_dir().join(format!("rdlt-verify-{}", std::process::id()));
+    fs::create_dir_all(&root).unwrap();
+    let input = root.join("input.tif");
+    let output = root.join("archive.rdlt");
+    source(&input);
+    let src = input.to_str().unwrap();
+    let dst = output.to_str().unwrap();
+    for stream in [false, true] {
+        let mut args = vec!["encode", src, dst, "--force"];
+        if stream {
+            args.push("--stream");
+        }
+        success(run(&args));
+        let original = fs::read(&output).unwrap();
+        args.push("--verify");
+        let text = success(run(&args));
+        assert!(text.find("Verified all pixels").unwrap() < text.find("Wrote ").unwrap());
+        assert_eq!(fs::read(&output).unwrap(), original);
+        args.push("--quiet");
+        assert!(success(run(&args)).is_empty());
+    }
+    let lossy = run(&[
+        "encode-lossy",
+        src,
+        dst,
+        "--force",
+        "--offset-adu=0",
+        "--gain-e-per-adu=1",
+        "--verify",
+    ]);
+    assert_eq!(lossy.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&lossy.stderr).contains("--verify"));
+    fs::remove_dir_all(root).unwrap();
+}

@@ -1,19 +1,24 @@
 # Changelog
 
-## Unreleased
+## 0.10.0
 
-- Add `radelta verify` for structural and checksum checks, with optional
-  full pixel decoding, JSON reporting and quiet operation.
+### Breaking changes
 
-- Add `radelta info INPUT.rdlt [--json]` to inspect image and compression
-  settings without decoding pixel blocks.
+- All streams now use the Mean predictor. Remove context options from CLI,
+  Rust, C, Python, HDF5 and Zarr calls. Rebuild native callers against the
+  new headers because the options structures have changed.
+- The new bitstream, HDF5 filter parameters and Zarr codec configuration
+  start at version 1. Older layouts that also carry version 1 are incompatible.
+  Export existing data with the matching old reader before upgrading, or
+  re-encode from the original pixels. See the [migration notes](README.md#upgrading-to-0100).
 
-- Use the mean predictor for all streams. Remove the context option from the
-  CLI, Rust, C, Python, HDF5 and Zarr interfaces. Rebuild native callers.
-- Start the fixed-Mean bitstream, HDF5 parameters and Zarr codec configuration
-  at version 1. Earlier pre-release layouts (including those numbered 1) are
-  incompatible. Use the matching old reader to export existing data before
-  upgrading, or re-encode from the original pixels.
+### Command-line tools
+
+- `radelta info` reports image and compression settings without decoding pixels.
+- `radelta verify` checks structure and checksums. Add `--decode` to reconstruct
+  all pixels. Both inspection and verification support `--json`.
+- `radelta encode --verify` compares lossless output with the input TIFF before
+  publishing the file, including during streaming encoding.
 
 ## 0.9.4
 

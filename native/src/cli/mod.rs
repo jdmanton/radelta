@@ -43,7 +43,7 @@ pub(super) fn run_command(command: args::Command) -> Result<(), String> {
             .map_err(|e| format!("cannot verify '{}': {e}", input.display())),
         Info { input, json } => info::show(&input, json)
             .map_err(|e| format!("cannot inspect '{}': {e}", input.display())),
-        Encode(args) => {
+        Encode { args, verify } => {
             let (input, output) = args.paths.resolve("rdlt");
             prepare_conversion(&input, &output)?;
             encode_lossless(
@@ -51,6 +51,7 @@ pub(super) fn run_command(command: args::Command) -> Result<(), String> {
                 &output,
                 args.codec.options(),
                 dataset(args.layout, args.memory.memory_mib, args.stream),
+                verify,
             )
             .map_err(|e| {
                 format!(

@@ -39,7 +39,13 @@ pub enum Command {
     #[command(
         after_help = "Example: radelta encode stack.tif --threads 8\nDefault output: stack.rdlt (input extension replaced). Existing files require --force."
     )]
-    Encode(EncodeArgs),
+    Encode {
+        #[command(flatten)]
+        args: EncodeArgs,
+        /// Compare every decoded pixel with the source TIFF before publishing
+        #[arg(long)]
+        verify: bool,
+    },
     /// Compress using camera offset and gain; pixel values will change
     #[command(
         after_help = "Example: radelta encode-lossy stack.tif --offset-adu 100 --gain-e-per-adu 0.46\nDefault output: stack.lossy.rdlt. Specify exactly one gain convention.\nPixels will change; the original TIFF is retained."

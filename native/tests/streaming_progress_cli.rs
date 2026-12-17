@@ -49,6 +49,9 @@ fn forced_and_automatic_streaming_report_progress_and_preserve_planes() {
             if forced {
                 command.arg("--stream");
             }
+            if !lossy {
+                command.arg("--verify");
+            }
             if lossy {
                 command.args([
                     "--offset-adu",
