@@ -39,10 +39,10 @@ class EmbeddedTests(unittest.TestCase):
                         self.assertEqual(payload[:4], b"RDQ2" if lossy else b"RDM2")
                         # ND container header and one volume-length prefix.
                         payload = payload[40:]
-                        self.assertEqual(int.from_bytes(payload[4:6], "little"), 1)
+                        self.assertEqual(int.from_bytes(payload[4:6], "little"), 2)
                         # A single raw block, no model tables or rANS states.
                         self.assertEqual(len(payload), image.size*(1 if lossy else 2)
-                                         + (68 if lossy else 48) + 20)
+                                         + (67 if lossy else 47) + 20)
                     with h5py.File(Path(d)/"raw.h5") as f:
                         np.testing.assert_array_equal(f["data"][:], q*q if lossy else image)
 
@@ -55,7 +55,7 @@ class EmbeddedTests(unittest.TestCase):
             self.assertEqual(flags & h5py.h5z.FLAG_OPTIONAL, 0)
             # Some supported h5py builds expose a 16-word get_filter() diagnostic
             # buffer. Check geometry here and byte order via decoded pixels.
-            self.assertEqual(params[11:16], (5, 4, 2, 1, 1))
+            self.assertEqual(params[10:15], (5, 4, 2, 1, 1))
             ds.id.close()
             np.testing.assert_array_equal(f["data"][:], image)
 

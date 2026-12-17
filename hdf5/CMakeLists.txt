@@ -61,7 +61,7 @@ install(TARGETS H5Zradelta LIBRARY DESTINATION lib/hdf5/plugins RUNTIME DESTINAT
 
 # Embedded filter for applications that bundle their own HDF5, including
 # Fiji/JHDF5. It decodes any Radelta dataset and encodes datasets created with
-# all 17 filter parameters (as the ImageJ plugin does). Headers define the
+# all 16 filter parameters (as the ImageJ plugin does). Headers define the
 # stable filter-plugin ABI; no HDF5 library is linked.
 add_library(H5Zradelta_fiji MODULE src/H5Zradelta.c)
 add_dependencies(H5Zradelta_fiji radelta_codec)

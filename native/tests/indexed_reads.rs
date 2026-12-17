@@ -27,7 +27,7 @@ fn indexed_containers_read_random_planes_and_reject_incomplete_records() {
         } else {
             b"RDS3".to_vec()
         };
-        stream.extend_from_slice(&[1, 0, 0, 0]);
+        stream.extend_from_slice(&[2, 0, 0, 0]);
         for v in [dims.x, dims.y, dims.z, dims.c, dims.t, 3] {
             stream.extend_from_slice(&(v as u32).to_le_bytes());
         }

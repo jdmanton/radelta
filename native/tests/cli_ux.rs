@@ -72,7 +72,7 @@ fn help_version_and_argument_errors_are_distinct_from_io_failures() {
             "--memory-mib",
             "18446744073709551615",
         ],
-        vec!["encode", "missing.tif", "--context", "meann"],
+        vec!["encode", "missing.tif", "--context", "mean"],
         vec!["encode", "missing.tif", "--context"],
         vec!["encode", "missing.tif", "--unknown"],
         vec!["encode", "missing.tif", "out.rdlt", "extra.rdlt"],

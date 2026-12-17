@@ -1,6 +1,6 @@
 //! Argument validation happens before file I/O or pool initialization.
-use clap::{Args, Parser, Subcommand, ValueEnum};
-use radelta_native::{ContextMode, LossyOptions, Options, DEFAULT_STREAM_MEMORY_MIB};
+use clap::{Args, Parser, Subcommand};
+use radelta_native::{LossyOptions, Options, DEFAULT_STREAM_MEMORY_MIB};
 use std::path::PathBuf;
 
 #[derive(Parser, Debug)]
@@ -187,22 +187,10 @@ pub struct CodecArgs {
     #[arg(long, default_value = "4", value_parser = clap::value_parser!(u32).range(1..), value_name = "N")]
     #[arg(help_heading = "Codec options")]
     pub block_depth: u32,
-    /// Spatial context model
-    #[arg(long, value_enum, default_value = "mean")]
-    #[arg(help_heading = "Codec options")]
-    pub context: Context,
     /// rANS probability precision (8 to 11 bits)
     #[arg(long, default_value = "10", value_parser = clap::value_parser!(u32).range(8..=11), value_name = "N")]
     #[arg(help_heading = "Codec options")]
     pub scale_bits: u32,
-}
-
-#[derive(ValueEnum, Clone, Copy, Debug)]
-pub enum Context {
-    Mean,
-    MeanSigns,
-    Signed3,
-    Signs,
 }
 
 impl CodecArgs {
@@ -210,12 +198,6 @@ impl CodecArgs {
         Options {
             block_depth: self.block_depth,
             scale_bits: self.scale_bits,
-            context_mode: match self.context {
-                Context::Mean => ContextMode::Mean,
-                Context::MeanSigns => ContextMode::MeanSigns,
-                Context::Signed3 => ContextMode::Signed3,
-                Context::Signs => ContextMode::Signs,
-            } as u32,
         }
     }
 }
@@ -245,7 +227,6 @@ impl Calibration {
         let o = codec.options();
         LossyOptions {
             block_depth: o.block_depth,
-            context_mode: o.context_mode,
             scale_bits: o.scale_bits,
             offset_adu: self.offset_adu,
             gain_e_per_adu: self

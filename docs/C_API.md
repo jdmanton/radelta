@@ -49,8 +49,9 @@ radelta_compress_u16(
     encoded, encoded_size, &encoded_size);
 ```
 
-A NULL options pointer selects the defaults: block depth 4, `RADELTA_CONTEXT_MEAN`, and scale bits 10.
-Because context value `0` is the explicit `RADELTA_CONTEXT_SIGNED3` mode, a zero-initialized options struct does not select the default context; pass NULL for all defaults or set `context_mode = RADELTA_CONTEXT_MEAN`.
+A NULL options pointer or a zero-initialized lossless options struct selects
+block depth 4 and scale bits 10. Rebuild native callers with the new header.
+Both options structs have changed layout.
 
 ## Decompression
 
@@ -63,15 +64,9 @@ For multidimensional data, use the `_nd` functions. Memory is contiguous `T,C,Z,
 ```c
 typedef struct radelta_options {
     uint32_t block_depth;   /* 0 => 4 */
-    uint32_t context_mode;  /* 0 Signed3, 1 Signs, 2 Mean (default), 3 MeanSigns */
     uint32_t scale_bits;    /* 0 => 10; supported 8..11 */
 } radelta_options;
 ```
-
-`RADELTA_CONTEXT_MEAN` uses the sum of causal neighbours and a compact table.
-`RADELTA_CONTEXT_MEAN_SIGNS` additionally conditions on the left/upper ordering,
-using larger tables for finer conditioning at a speed cost. Both
-mean modes use left and upper neighbours on the first plane of each block.
 
 Lossy compression additionally uses:
 

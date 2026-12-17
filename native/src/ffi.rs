@@ -752,7 +752,7 @@ mod tests {
             assert!(pointer.is_null());
             assert_eq!(size, 0);
             let invalid = Options {
-                context_mode: 255,
+                scale_bits: 255,
                 ..Options::default()
             };
             assert_eq!(

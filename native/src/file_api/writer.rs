@@ -951,7 +951,7 @@ mod tests {
             t: 2,
         };
         let options = Options {
-            context_mode: 99,
+            scale_bits: 99,
             ..Options::default()
         };
         let mut writer = RadeltaStreamWriter::create_lossless(&path, d, options, 64).unwrap();

@@ -36,64 +36,19 @@ The integer square root is computed exactly; floating-point rounding is not invo
 ## Predicting q
 
 Let `L`, `U`, and `Z` be the previously decoded `q` values immediately to the left,
-above, and in the previous local Z plane. The default `Mean` context (mode `2`)
-uses
+above, and in the previous local Z plane. The mean predictor uses
 
 ```text
 context = L + U + Z
 ```
 
 Using the sum retains the one-third increments of the mean without
-floating-point arithmetic. The optional `MeanSigns` context (mode `3`) further
-conditions the model on the ordering of the left and upper neighbours:
-
-```text
-context = (L + U + Z) * 3 + compare(L, U)
-```
-
-Here `compare` is `0` for `<`, `1` for `=`, and `2` for `>`. `MeanSigns` uses
-three times as many compact contexts as `Mean`, trading table size for finer
-conditioning. On the first local Z plane, both modes substitute
+floating-point arithmetic. On the first local Z plane, use
 `Z = floor((L + U) / 2)` so upper neighbours remain useful at block boundaries.
 
-The alternative `Signs` (mode `1`) and `Signed3` (mode `0`) contexts use
-
-```text
-p = median(L,U,Z)
-```
-
-The `Signs` context maps each comparison to three classes (`<`, `=`, `>`):
-
-```text
-c1 = compare(L, U)
-c2 = compare(Z, p)
-context = (p * 3 + c1) * 3 + c2
-```
-
-The alternative `Signed3` context uses five classes for each integer difference:
-
-```text
-0       -> 0
-+1      -> 1
->= +2   -> 2
--1      -> 3
-<= -2   -> 4
-```
-
-and therefore uses
-
-```text
-c1 = category(L - U)
-c2 = category(Z - p)
-context = (p * 5 + c1) * 5 + c2
-```
-
-Let `B` be the number of compact contexts: `3 * q_alphabet` for `Mean`,
-`9 * q_alphabet` for `MeanSigns` and `Signs`, and `25 * q_alphabet` for
-`Signed3`. At `x=0`, use context `B + q_alphabet`; otherwise at `y=0`, use
-`B + L`. `Signs` and `Signed3` also use `B + L` throughout the first local Z
-plane. Each model has `B + q_alphabet + 1` contexts. Prediction never reads
-across a block boundary.
+Let `B = 3 * q_alphabet`. At `x=0`, use context `B + q_alphabet`.
+Otherwise at `y=0`, use `B + L`. Each model has `B + q_alphabet + 1`
+contexts. Prediction never reads across a block boundary.
 
 ## Coding r
 
@@ -144,7 +99,6 @@ Header:
 | r maximum | `u16` |
 | scale bits | `u8` |
 | rANS lanes | `u8` |
-| context mode | `u8` |
 | reserved | `u8` |
 | q-model length | `u32` |
 | r-model length | `u32` |
@@ -177,7 +131,7 @@ and both model lengths are zero. This includes the model overhead when deciding
 whether compression saves space. File, container and metadata framing still
 occupy space beyond the pixel payload.
 
-Format version `1` supports both raw and compressed blocks in the same stream.
+Format version `2` supports both raw and compressed blocks in the same stream.
 Compressed records have the layout above. A raw record uses the following layout:
 
 | Field | Type |
@@ -196,7 +150,7 @@ length and block geometry before decoding. The CRC covers the entire record,
 including the marker and raw pixels.
 
 The C/Python APIs, filter options and outer container layouts are the same for
-raw and compressed blocks. There is no separate version-2 format.
+raw and compressed blocks.
 
 ### Checksums
 
@@ -237,7 +191,7 @@ with the result clamped to `uint16`.
 
 The RDLQ header stores the XYZ dimensions, block/coder parameters, camera offset, gain, noise step, q model, and block count, followed by a header CRC-32. Each block contains its Z position/depth, four q rANS states, and q byte stack, followed by a block CRC-32. Both checksums follow the RDL1 rules above.
 
-RDLQ version `1` also supports raw records. These store the already quantized
+RDLQ version `2` also supports raw records. These store the already quantized
 `q` values as one byte per pixel, retaining exactly the same calibrated lossy
 reconstruction. Their layout is starting Z, depth, `0xffffffff`, raw byte
 length (`X * Y * depth`), raw q bytes, and CRC-32. Compressed records occupy
@@ -320,7 +274,10 @@ are omitted.
 
 Model bounds, index uniqueness, positive frequencies, and row totals are
 validated when reading the model. All six container types use format version
-`1`; multidimensional and streaming containers embed version `1` volume payloads.
+`2`. Version 2 removes the context selector at byte offset 30 from both RDL1
+and RDLQ. The reserved byte now occupies offset 30. The q-model length in
+RDL1 and the camera offset in RDLQ start at offset 31. Multidimensional and
+streaming containers embed version 2 volumes. Readers reject version 1 files.
 
 ## Opaque metadata (all containers)
 

@@ -32,9 +32,8 @@ final class RadeltaHdf5Writer {
     static final String EMBEDDED_SUFFIX = ", embedded)";
     private static final long TARGET_CHUNK_BYTES = 8L << 20;
     private static final long MAX_CHUNK_BYTES = (1L << 32) - 1;
-    private static final int PARAMETER_VERSION = 1;
+    private static final int PARAMETER_VERSION = 2;
     private static final int DEFAULT_BLOCK_DEPTH = 4;
-    private static final int CONTEXT_MEAN = 2;
     private static final int DEFAULT_SCALE_BITS = 10;
 
     /** Encoding settings; chunk extents of zero select the defaults. */
@@ -120,27 +119,26 @@ final class RadeltaHdf5Writer {
     }
 
     /**
-     * All 17 filter parameters. The embedded filter cannot derive the chunk
+     * All 16 filter parameters. The embedded filter cannot derive the chunk
      * geometry and byte order itself, so the writer supplies them: version,
-     * lossy flag, block depth, context, scale bits, offset/gain/noise as
+     * lossy flag, block depth, scale bits, offset/gain/noise as
      * low/high words, chunk X,Y,Z,C,T padded with 1, and 0 for little-endian.
      */
     static int[] filterParameters(Settings settings, long[] chunks) {
-        int[] p = new int[17];
+        int[] p = new int[16];
         p[0] = PARAMETER_VERSION;
         p[1] = settings.lossy ? 1 : 0;
         p[2] = DEFAULT_BLOCK_DEPTH;
-        p[3] = CONTEXT_MEAN;
-        p[4] = DEFAULT_SCALE_BITS;
+        p[3] = DEFAULT_SCALE_BITS;
         double[] values = {settings.offsetAdu, settings.gainEPerAdu, settings.noiseStep};
         for (int i = 0; i < 3; ++i) {
             long bits = Double.doubleToRawLongBits(values[i]);
-            p[5 + 2 * i] = (int) bits;
-            p[6 + 2 * i] = (int) (bits >>> 32);
+            p[4 + 2 * i] = (int) bits;
+            p[5 + 2 * i] = (int) (bits >>> 32);
         }
-        for (int i = 0; i < 5; ++i) p[11 + i] = 1;
-        for (int i = 0; i < chunks.length; ++i) p[11 + i] = (int) chunks[chunks.length - 1 - i];
-        p[16] = 0;
+        for (int i = 0; i < 5; ++i) p[10 + i] = 1;
+        for (int i = 0; i < chunks.length; ++i) p[10 + i] = (int) chunks[chunks.length - 1 - i];
+        p[15] = 0;
         return p;
     }
 

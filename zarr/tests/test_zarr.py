@@ -85,24 +85,23 @@ class CodecTests(NativeCase):
         for source in (encoded, bytearray(encoded), memoryview(encoded), memoryview(spaced)[::2]):
             np.testing.assert_array_equal(decode_chunk(source, pixels.shape, "zyx", "u2", options), pixels)
 
-    def test_axes_contexts_byteorders_and_edges(self):
+    def test_axes_byteorders_and_edges(self):
         for fmt in (2, 3):
             for axes, shape in (("yx", (13, 17)), ("zyx", (5, 13, 17)),
                                 ("tyx", (2, 13, 17)), ("tzyx", (2, 3, 13, 17)),
                                 ("tcyx", (2, 3, 13, 17)), ("tczyx", (2, 2, 3, 13, 17)),
                                 ("tcxyz", (2, 2, 17, 13, 3))):
                 for endian in ("<", ">"):
-                    for context in ("mean", "mean-signs", "signed3", "signs"):
-                        with self.subTest(fmt=fmt, axes=axes, endian=endian, context=context):
-                            data = self.rng.integers(0, 65536, shape, dtype=np.uint16).astype(endian+"u2")
-                            chunks = tuple(min(n, 7 if a == "y" else 9 if a == "x" else 2) for n, a in zip(shape, axes))
-                            g = zarr.open_group(self.path/"data", mode="w", zarr_format=fmt)
-                            arr = _array(g, "0", shape=shape, chunks=chunks, axes=axes, dtype=data.dtype, context=context)
-                            arr[:] = data
-                            fresh = zarr.open_group(self.path/"data", mode="r", use_consolidated=False)["0"]
-                            np.testing.assert_array_equal(fresh[:], data)
-                            roi = tuple(slice(1, n, 2) for n in shape)
-                            np.testing.assert_array_equal(fresh[roi], data[roi])
+                    with self.subTest(fmt=fmt, axes=axes, endian=endian):
+                        data = self.rng.integers(0, 65536, shape, dtype=np.uint16).astype(endian+"u2")
+                        chunks = tuple(min(n, 7 if a == "y" else 9 if a == "x" else 2) for n, a in zip(shape, axes))
+                        g = zarr.open_group(self.path/"data", mode="w", zarr_format=fmt)
+                        arr = _array(g, "0", shape=shape, chunks=chunks, axes=axes, dtype=data.dtype)
+                        arr[:] = data
+                        fresh = zarr.open_group(self.path/"data", mode="r", use_consolidated=False)["0"]
+                        np.testing.assert_array_equal(fresh[:], data)
+                        roi = tuple(slice(1, n, 2) for n in shape)
+                        np.testing.assert_array_equal(fresh[roi], data[roi])
 
     def test_numcodec_out_and_fortran_layout(self):
         x = self.rng.integers(0, 65536, (3, 7, 9), dtype=np.uint16)
@@ -184,14 +183,14 @@ class CodecTests(NativeCase):
         with self.assertRaises(ValueError):
             decode_chunk(encoded, (3, 9, 7), "zyx", "u2", opts)
         with self.assertRaises(ValueError):
-            RadeltaCodec.from_dict({"name": "radelta.radelta", "configuration": {"version": 2}})
+            RadeltaCodec.from_dict({"name": "radelta.radelta", "configuration": {"version": 1}})
         self.assertEqual(RadeltaCodec.from_dict(RadeltaCodec("zyx").to_dict()).to_dict(), RadeltaCodec("zyx").to_dict())
 
     def test_invalid_inputs_and_large_metadata_only_image(self):
         for axes in ("c", "zzxy", "abc", "tzx"):
             with self.assertRaises(ValueError):
                 RadeltaCodec(axes)
-        for opts in ({"noise_step": 0}, {"gain_e_per_adu": float("nan")}, {"scale_bits": 12}, {"context": "other"}):
+        for opts in ({"noise_step": 0}, {"gain_e_per_adu": float("nan")}, {"scale_bits": 12}, {"context": "mean"}):
             with self.assertRaises(ValueError):
                 RadeltaCodec("zyx", **opts)
         g = zarr.open_group(self.path/"huge", mode="w", zarr_format=3)

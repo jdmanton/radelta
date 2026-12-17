@@ -28,59 +28,14 @@ impl std::error::Error for RadeltaError {}
 /// Result type returned by the safe Rust codec API.
 pub type Result<T> = std::result::Result<T, RadeltaError>;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
-pub enum ContextMode {
-    /// median(L,U,Z) + signed coarse magnitudes of L-U and Z-median.
-    /// For k=3 this gives categories 0, +1, +>=2, -1, ->=2.
-    Signed3 = 0,
-    /// median(L,U,Z) + ternary signs only.
-    Signs = 1,
-    /// Exact L+U+Z sum, retaining fractional means with a compact table.
-    /// The first local plane uses floor((L+U)/2) in place of Z.
-    Mean = 2,
-    /// Exact L+U+Z sum + sign(L-U), using a larger table for finer conditioning.
-    /// The first local plane uses floor((L+U)/2) in place of Z.
-    MeanSigns = 3,
-}
-
-impl ContextMode {
-    pub(crate) fn from_u8(v: u8) -> Result<Self> {
-        match v {
-            0 => Ok(Self::Signed3),
-            1 => Ok(Self::Signs),
-            2 => Ok(Self::Mean),
-            3 => Ok(Self::MeanSigns),
-            _ => Err(RadeltaError(format!("unsupported context mode {v}"))),
-        }
-    }
-
-    pub(crate) fn compact_count(self, q_alphabet: usize) -> usize {
-        q_alphabet
-            * match self {
-                Self::Signed3 => 25,
-                Self::Signs | Self::MeanSigns => 9,
-                Self::Mean => 3,
-            }
-    }
-
-    pub(crate) fn uses_mean(self) -> bool {
-        matches!(self, Self::Mean | Self::MeanSigns)
-    }
-}
-
-const DEFAULT_CONTEXT_MODE: ContextMode = ContextMode::Mean;
-
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ResolvedCodecOptions {
     pub(crate) block_depth: usize,
-    pub(crate) mode: ContextMode,
     pub(crate) scale_bits: u8,
 }
 
 pub(crate) fn resolve_codec_options(
     block_depth: u32,
-    context_mode: u32,
     scale_bits: u32,
 ) -> Result<ResolvedCodecOptions> {
     let block_depth = if block_depth == 0 {
@@ -88,9 +43,6 @@ pub(crate) fn resolve_codec_options(
     } else {
         block_depth as usize
     };
-    let mode_raw = u8::try_from(context_mode)
-        .map_err(|_| RadeltaError(format!("unsupported context mode {context_mode}")))?;
-    let mode = ContextMode::from_u8(mode_raw)?;
     let scale_bits = if scale_bits == 0 {
         DEFAULT_SCALE_BITS
     } else {
@@ -104,7 +56,6 @@ pub(crate) fn resolve_codec_options(
     }
     Ok(ResolvedCodecOptions {
         block_depth,
-        mode,
         scale_bits,
     })
 }
@@ -113,7 +64,6 @@ pub(crate) fn resolve_codec_options(
 #[repr(C)]
 pub struct Options {
     pub block_depth: u32,
-    pub context_mode: u32,
     pub scale_bits: u32,
 }
 
@@ -121,7 +71,6 @@ impl Default for Options {
     fn default() -> Self {
         Self {
             block_depth: DEFAULT_BLOCK_DEPTH as u32,
-            context_mode: DEFAULT_CONTEXT_MODE as u32,
             scale_bits: DEFAULT_SCALE_BITS as u32,
         }
     }
@@ -138,7 +87,6 @@ impl Default for Options {
 #[repr(C)]
 pub struct LossyOptions {
     pub block_depth: u32,
-    pub context_mode: u32,
     pub scale_bits: u32,
     pub offset_adu: f64,
     pub gain_e_per_adu: f64,
@@ -149,7 +97,6 @@ impl Default for LossyOptions {
     fn default() -> Self {
         Self {
             block_depth: DEFAULT_BLOCK_DEPTH as u32,
-            context_mode: DEFAULT_CONTEXT_MODE as u32,
             scale_bits: DEFAULT_SCALE_BITS as u32,
             offset_adu: 0.0,
             gain_e_per_adu: 1.0,
@@ -330,12 +277,10 @@ mod tests {
     fn rust_default_uses_fast_decode_settings() {
         let defaults = Options::default();
         assert_eq!(defaults.block_depth, 4);
-        assert_eq!(defaults.context_mode, DEFAULT_CONTEXT_MODE as u32);
         assert_eq!(defaults.scale_bits, DEFAULT_SCALE_BITS as u32);
 
         let lossy_defaults = LossyOptions::default();
         assert_eq!(lossy_defaults.block_depth, 4);
-        assert_eq!(lossy_defaults.context_mode, DEFAULT_CONTEXT_MODE as u32);
         assert_eq!(lossy_defaults.scale_bits, DEFAULT_SCALE_BITS as u32);
     }
 
@@ -343,15 +288,12 @@ mod tests {
     fn zero_block_depth_and_scale_bits_use_documented_defaults() {
         let dims = Dims { x: 11, y: 7, z: 4 };
         let input = structured_volume(dims);
-        // context_mode=0 selects the explicit Signed3 mode.
         let zero = Options {
             block_depth: 0,
-            context_mode: 0,
             scale_bits: 0,
         };
         let explicit = Options {
             block_depth: DEFAULT_BLOCK_DEPTH as u32,
-            context_mode: ContextMode::Signed3 as u32,
             scale_bits: DEFAULT_SCALE_BITS as u32,
         };
         assert_eq!(
@@ -367,19 +309,6 @@ mod tests {
         for scale_bits in [7u32, 12, 14, 15, 266] {
             let options = Options {
                 scale_bits,
-                ..Options::default()
-            };
-            assert!(compress_u16(&input, dims, options).is_err());
-        }
-    }
-
-    #[test]
-    fn invalid_context_modes_are_rejected_without_integer_wrapping() {
-        let dims = Dims { x: 4, y: 4, z: 2 };
-        let input = structured_volume(dims);
-        for context_mode in [4u32, 255, 256, u32::MAX] {
-            let options = Options {
-                context_mode,
                 ..Options::default()
             };
             assert!(compress_u16(&input, dims, options).is_err());

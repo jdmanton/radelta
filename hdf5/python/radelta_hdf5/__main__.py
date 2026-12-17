@@ -124,7 +124,6 @@ def main(argv=None):
             p.add_argument("--gain-e-per-adu", type=float)
             p.add_argument("--noise-step", type=float, default=2)
             p.add_argument("--block-depth", type=int, default=4)
-            p.add_argument("--context", choices=("mean", "mean-signs", "signed3", "signs"), default="mean")
             p.add_argument("--scale-bits", type=int, default=10)
         if command in ("encode", "bdv"):
             p.add_argument("--axes", help="source TIFF axes, e.g. TZCYX")
@@ -154,7 +153,7 @@ def main(argv=None):
             args.codec = dict(lossy=args.lossy, offset_adu=args.offset_adu if args.offset_adu is not None else 0,
                               gain_e_per_adu=args.gain_e_per_adu if args.gain_e_per_adu is not None else 1,
                               noise_step=args.noise_step, block_depth=args.block_depth,
-                              context=args.context, scale_bits=args.scale_bits)
+                              scale_bits=args.scale_bits)
         if args.command == "bdv":
             from .bdv import export_bdv
             reporter = None

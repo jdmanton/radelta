@@ -32,9 +32,8 @@ pub use container::{
 #[doc(hidden)]
 pub use format::{STREAM_MAGIC_LOSSLESS, STREAM_MAGIC_LOSSY, STREAM_VERSION};
 pub use types::{
-    choose_stream_chunk_depth, CompressionStats, ContextMode, Dims, Dims5, LossyOptions,
-    NDCompressionStats, Options, RadeltaError, Result, DEFAULT_BLOCK_DEPTH,
-    DEFAULT_STREAM_MEMORY_MIB,
+    choose_stream_chunk_depth, CompressionStats, Dims, Dims5, LossyOptions, NDCompressionStats,
+    Options, RadeltaError, Result, DEFAULT_BLOCK_DEPTH, DEFAULT_STREAM_MEMORY_MIB,
 };
 
 pub mod metadata;

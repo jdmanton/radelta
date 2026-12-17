@@ -110,7 +110,7 @@ with h5py.File("image.h5", "r") as f:
 To create a calibrated-lossy dataset, add `lossy=True, offset_adu=100,
 gain_e_per_adu=0.46, noise_step=2` to `create_dataset`. Gain is electrons/ADU.
 The filter parameters and readable dataset attributes store the calibration.
-Default codec options are block depth 4, context `mean`, scale bits 10.
+Default codec options are block depth 4 and scale bits 10.
 
 To append timepoints:
 
@@ -267,7 +267,7 @@ its filter to mandatory during creation, including h5py custom filters, so an
 encoding error cannot silently skip compression or lossy quantisation. Even
 incompressible chunks remain valid Radelta streams, using raw pixel blocks
 when entropy coding would not save space. Tiny chunks include stream and
-block framing. Raw and entropy-coded blocks use the same version-1 format;
+block framing. Raw and entropy-coded blocks use the same version-2 format;
 HDF5's filter mask is not used to bypass lossy quantisation. Missing plugins
 cause compressed reads to fail.
 Decoded dimensions are checked against the stored chunk geometry before
@@ -283,29 +283,29 @@ files widely. Build with `-DRADELTA_HDF5_FILTER_ID=NNNNN` to use a different pri
 ID, and use that same ID in Python (`filter_id=NNNNN`, or CLI `--filter-id`).
 The ID is stored in each file and cannot be changed merely by rebuilding readers.
 
-Creation parameters are eleven uint32 words:
+Creation parameters are ten uint32 words:
 
 | Index | Meaning |
 | --- | --- |
-| 0 | Parameter schema version, 1 |
+| 0 | Parameter schema version, 2 |
 | 1 | Mode: 0 lossless, 1 calibrated lossy |
-| 2, 3, 4 | Block depth, context enum, scale bits |
-| 5–6 | Offset, IEEE-754 binary64 bits, low word first |
-| 7–8 | Gain in electrons/ADU, same encoding |
-| 9–10 | Noise step, same encoding |
+| 2, 3 | Block depth, scale bits |
+| 4–5 | Offset, IEEE-754 binary64 bits, low word first |
+| 6–7 | Gain in electrons/ADU, same encoding |
+| 8–9 | Noise step, same encoding |
 
 Zero parameters select lossless defaults. `set_local` appends X,Y,Z,C,T chunk
-extents (indices 11–15, omitted axes become one) and byte order (16: 0 little,
+extents (indices 10–14, omitted axes become one) and byte order (15: 0 little,
 1 big). These local parameters are derived from the dataset, not supplied chunk
 geometry. The embedded build used by Fiji has no `set_local` callback, since it
 makes no HDF5 calls: it encodes only datasets created with the complete local
-parameters (17 words for uint16 or 18 for uint8), as the ImageJ plugin and
+parameters (16 words for uint16 or 17 for uint8), as the ImageJ plugin and
 Python `create_dataset` helper do, and fails writes otherwise. Python wheels use this embedded build; use the helper to create
 mandatory-filter datasets rather than passing incomplete parameters to h5py
 directly. Each chunk uses the
 checksummed Radelta lossless or calibrated-lossy stream format.
 
-For uint8 datasets, index 17 stores sample width `1`; uint16 datasets use 17
+For uint8 datasets, index 16 stores sample width `1`; uint16 datasets use 16
 words and a two-byte sample width. The filter widens byte samples for encoding
 and restores the dataset dtype on decoding. Lossy uint8 reconstructions are
 saturated at 255.
@@ -319,7 +319,7 @@ PYTHONPATH=hdf5/python RADELTA_HDF5_PLUGIN_PATH="$PWD/hdf5/build/plugins" \
 cargo test --release --manifest-path native/Cargo.toml
 ```
 
-The integration suite covers ranks 2–5, both byte orders, all contexts,
+The integration suite covers ranks 2–5, both byte orders,
 non-divisible edge chunks, lossless equality, calibrated lossy reconstruction,
 hyperslabs, partial writes, appending, corrupt/truncated chunks, invalid input,
 missing plugins, TIFF axis reordering, HDF5 repacking and output protection.

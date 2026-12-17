@@ -18,17 +18,8 @@ enum {
     RADELTA_IO_ERROR = -3
 };
 
-enum {
-    RADELTA_CONTEXT_SIGNED3 = 0,
-    RADELTA_CONTEXT_SIGNS = 1,
-    /* Default when options is NULL: fractional mean of causal neighbors. */
-    RADELTA_CONTEXT_MEAN = 2,
-    RADELTA_CONTEXT_MEAN_SIGNS = 3
-};
-
 typedef struct radelta_options {
     uint32_t block_depth;   /* 0 => default (4) */
-    uint32_t context_mode;  /* RADELTA_CONTEXT_*; 0 is explicit SIGNED3 */
     uint32_t scale_bits;    /* 0 => default (10) */
 } radelta_options;
 
@@ -45,7 +36,6 @@ typedef struct radelta_options {
  */
 typedef struct radelta_lossy_options {
     uint32_t block_depth;       /* 0 => default (4) */
-    uint32_t context_mode;      /* RADELTA_CONTEXT_*; 0 is explicit SIGNED3 */
     uint32_t scale_bits;        /* 0 => default (10) */
     double offset_adu;
     double gain_e_per_adu;

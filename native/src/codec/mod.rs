@@ -1,8 +1,6 @@
 //! Pixel transforms, statistical models and independent block coding.
 
-// Dispatch once per block, never once per voxel. Default kernels expose the
-// mean context and ten-bit rANS precision as compile-time constants; the
-// general kernels retain every other supported context/precision combination.
+// Dispatch once per block so the default kernel can specialize for ten-bit rANS.
 macro_rules! default_kernel {
     ($default:expr, $kernel:ident($($args:expr),* $(,)?)) => {
         if $default { $kernel::<true>($($args),*) } else { $kernel::<false>($($args),*) }

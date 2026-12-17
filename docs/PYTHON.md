@@ -58,7 +58,7 @@ encoded = radelta.compress(image, lossy=True, offset_adu=100,
                           gain_e_per_adu=0.46, noise_step=2)
 ```
 
-`compress` also accepts `block_depth`, `context`, `scale_bits` and opaque
+`compress` also accepts `block_depth`, `scale_bits` and opaque
 `metadata` bytes. Output is a standard Radelta stream, with array shape, axes,
 byte order and user metadata recorded in the metadata payload.
 Native C/Rust readers and Fiji can decode its pixels. Python restores the

@@ -13,8 +13,8 @@ use crate::format::{
     MAGIC_LOSSY, RAW_BLOCK_MARKER, VERSION,
 };
 use crate::types::{
-    resolve_codec_options, CompressionStats, ContextMode, Dims, LossyOptions, Options,
-    RadeltaError, Result, DEFAULT_SCALE_BITS,
+    resolve_codec_options, CompressionStats, Dims, LossyOptions, Options, RadeltaError, Result,
+    DEFAULT_SCALE_BITS,
 };
 use rayon::prelude::*;
 use std::time::Instant;
@@ -39,13 +39,8 @@ pub fn compress_lossy_u16_with_stats(
     }
     options.validate_calibration()?;
 
-    let resolved = resolve_codec_options(
-        options.block_depth,
-        options.context_mode,
-        options.scale_bits,
-    )?;
+    let resolved = resolve_codec_options(options.block_depth, options.scale_bits)?;
     let block_depth = resolved.block_depth;
-    let mode = resolved.mode;
     let scale_bits = resolved.scale_bits;
 
     let q_start = Instant::now();
@@ -54,7 +49,7 @@ pub fn compress_lossy_u16_with_stats(
     let q_alphabet = q_max as usize + 1;
 
     let blocks = block_specs(dims.z, block_depth);
-    let q_contexts = q_context_count(q_alphabet, mode);
+    let q_contexts = q_context_count(q_alphabet);
     let q_count_len = q_contexts * q_alphabet;
 
     let hist_start = Instant::now();
@@ -66,10 +61,7 @@ pub fn compress_lossy_u16_with_stats(
         .map(|batch| {
             let mut acc = vec![0u64; q_count_len];
             for &block in batch {
-                default_kernel!(
-                    mode == ContextMode::Mean,
-                    accumulate_q_block_counts(&mut acc, &q, dims, block, mode, q_alphabet)
-                );
+                accumulate_q_block_counts::<true>(&mut acc, &q, dims, block, q_alphabet);
             }
             acc
         })
@@ -88,8 +80,8 @@ pub fn compress_lossy_u16_with_stats(
         .par_iter()
         .map(|&block| {
             default_kernel!(
-                mode == ContextMode::Mean && scale_bits == DEFAULT_SCALE_BITS,
-                encode_q_only_block(&q, dims, block, mode, q_alphabet, &q_model)
+                scale_bits == DEFAULT_SCALE_BITS,
+                encode_q_only_block(&q, dims, block, q_alphabet, &q_model)
             )
         })
         .collect();
@@ -130,7 +122,6 @@ pub fn compress_lossy_u16_with_stats(
     put_u16(&mut out, 0);
     out.push(scale_bits);
     out.push(LANES as u8);
-    out.push(mode as u8);
     out.push(0);
     put_f64(&mut out, options.offset_adu);
     put_f64(&mut out, options.gain_e_per_adu);
@@ -199,13 +190,8 @@ pub fn compress_u16_with_stats(
             input.len()
         )));
     }
-    let resolved = resolve_codec_options(
-        options.block_depth,
-        options.context_mode,
-        options.scale_bits,
-    )?;
+    let resolved = resolve_codec_options(options.block_depth, options.scale_bits)?;
     let block_depth = resolved.block_depth;
-    let mode = resolved.mode;
     let scale_bits = resolved.scale_bits;
 
     let q_start = Instant::now();
@@ -216,7 +202,7 @@ pub fn compress_u16_with_stats(
     let r_alphabet = r_max as usize + 1;
 
     let blocks = block_specs(dims.z, block_depth);
-    let q_contexts = q_context_count(q_alphabet, mode);
+    let q_contexts = q_context_count(q_alphabet);
     let q_count_len = q_contexts * q_alphabet;
     let r_count_len = q_alphabet * r_alphabet;
 
@@ -227,11 +213,8 @@ pub fn compress_u16_with_stats(
         .map(|batch| {
             let mut acc = Counts::new(q_count_len, r_count_len);
             for &block in batch {
-                default_kernel!(
-                    mode == ContextMode::Mean,
-                    accumulate_block_counts(
-                        &mut acc, input, &q, dims, block, mode, q_alphabet, r_alphabet,
-                    )
+                accumulate_block_counts::<true>(
+                    &mut acc, input, &q, dims, block, q_alphabet, r_alphabet,
                 );
             }
             acc
@@ -247,8 +230,8 @@ pub fn compress_u16_with_stats(
         .par_iter()
         .map(|&block| {
             default_kernel!(
-                mode == ContextMode::Mean && scale_bits == DEFAULT_SCALE_BITS,
-                encode_block(input, &q, dims, block, mode, q_alphabet, &q_model, &r_model)
+                scale_bits == DEFAULT_SCALE_BITS,
+                encode_block(input, &q, dims, block, q_alphabet, &q_model, &r_model)
             )
         })
         .collect();
@@ -299,7 +282,6 @@ pub fn compress_u16_with_stats(
     put_u16(&mut out, r_max);
     out.push(scale_bits);
     out.push(LANES as u8);
-    out.push(mode as u8);
     out.push(0);
     put_u32(&mut out, q_model_blob.len() as u32);
     put_u32(&mut out, r_model_blob.len() as u32);

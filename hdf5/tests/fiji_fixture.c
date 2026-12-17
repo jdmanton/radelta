@@ -11,8 +11,8 @@
 #define RADELTA_HDF5_FILTER_ID 65024
 #endif
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "Failed: %s (line %d)\n", #x, __LINE__); exit(1); } } while (0)
-#define OPTIONS_COUNT 11
-#define LOCAL_COUNT 17
+#define OPTIONS_COUNT 10
+#define LOCAL_COUNT 16
 #define EMBEDDED_SUFFIX ", embedded)"
 
 static const char *names[] = {"lossless2d_le", "lossless3d_be", "lossless4d_le",
@@ -51,7 +51,7 @@ static void explicit_parameters(unsigned *p, int rank, const hsize_t *chunks, in
  * chunk cache, HDF5 filters each chunk during H5Dwrite, so it reports this. */
 static void check_incomplete_parameters_fail(hid_t file) {
     const hsize_t shape[2] = {13, 17}, chunks[2] = {7, 9};
-    unsigned options[OPTIONS_COUNT] = {1, 0, 4, 2, 10};
+    unsigned options[OPTIONS_COUNT] = {2, 0, 4, 10};
     uint16_t input[13*17] = {0};
     hid_t space = H5Screate_simple(2, shape, NULL);
     hid_t dcpl = H5Pcreate(H5P_DATASET_CREATE), dapl = H5Pcreate(H5P_DATASET_ACCESS), ds;
@@ -92,7 +92,7 @@ static void write_fixture(const char *path, int embedded) {
     for (k = 0; k < sizeof(ranks)/sizeof(ranks[0]); ++k) {
         int rank = ranks[k], big = (k == 1 || k == 3 || k == 5), lossy = k >= 4;
         size_t i, n = 1;
-        unsigned options[LOCAL_COUNT] = {1, (unsigned)lossy, 4, 2, 10};
+        unsigned options[LOCAL_COUNT] = {2, (unsigned)lossy, 4, 10};
         double values[3] = {100.0, 0.46, 2.0};
         uint16_t *input, *reference;
         hid_t space, dcpl, ds, expected, attr_space, attr;
@@ -103,7 +103,7 @@ static void write_fixture(const char *path, int embedded) {
         for (i = 0; i < n; ++i) input[i] = (uint16_t)((i * 17 + 32760) % 65536);
         for (i = 0; i < 3; ++i) {
             uint64_t bits; memcpy(&bits, &values[i], sizeof(bits));
-            options[5+2*i] = (unsigned)bits; options[6+2*i] = (unsigned)(bits >> 32);
+            options[4+2*i] = (unsigned)bits; options[5+2*i] = (unsigned)(bits >> 32);
         }
         space = H5Screate_simple(rank, shape+5-rank, NULL); CHECK(space >= 0);
         dcpl = H5Pcreate(H5P_DATASET_CREATE); CHECK(dcpl >= 0);

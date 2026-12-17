@@ -117,7 +117,7 @@ Compression sizes include the multidimensional container header.
 
 Codec and dataset layout options apply. Benchmarks run in memory;
 `--stream` and `--memory-mib` are rejected. Use release builds and the same
-input, calibration, context, block depth, precision, and worker count for
+input, calibration, block depth, precision, and worker count for
 comparisons. The commands print settings and worker count; `RAYON_NUM_THREADS`
 can fix the worker count before launching the process, or pass `--threads N`.
 
@@ -126,17 +126,12 @@ can fix the worker count before launching the process, or pass `--threads N`.
 | Option | Meaning | Default |
 | --- | --- | --- |
 | `--block-depth N` | Z planes per independent codec block | `4` |
-| `--context mean\|mean-signs\|signed3\|signs` | q-context model | `mean` |
 | `--scale-bits N` | rANS probability precision | `10` |
 
 Supported `scale-bits` values are 8–11.
 
 The `mean` context retains fractional neighbour means with a compact table and
 uses both left and upper neighbours on the first plane of each block.
-`mean-signs` additionally distinguishes the ordering of those neighbours,
-using larger tables for finer conditioning at a speed cost.
-`signs` and `signed3` remain available for comparing compression on different
-kinds of data.
 
 ## Dataset layout
 

@@ -11,7 +11,6 @@ import h5py
 import numpy as np
 
 FILTER_ID = 65024  # Private/application ID; not an HDF Group registration.
-CONTEXTS = {"signed3": 0, "signs": 1, "mean": 2, "mean-signs": 3}
 # Keep native callbacks alive for as long as HDF5 can use them.
 _plugin_libraries = {}
 
@@ -55,19 +54,17 @@ if _plugins.is_dir():
 
 
 def filter_options(*, lossy=False, offset_adu=0.0, gain_e_per_adu=1.0,
-                   noise_step=2.0, block_depth=4, context="mean", scale_bits=10):
+                   noise_step=2.0, block_depth=4, scale_bits=10):
     block_depth, scale_bits = operator.index(block_depth), operator.index(scale_bits)
     if not 0 <= block_depth <= 0xffffffff:
         raise ValueError("block_depth must fit uint32")
     if scale_bits != 0 and not 8 <= scale_bits <= 11:
         raise ValueError("scale_bits must be 0 or 8..11")
-    if context not in CONTEXTS:
-        raise ValueError(f"context must be one of {tuple(CONTEXTS)}")
     values = tuple(float(v) for v in (offset_adu, gain_e_per_adu, noise_step))
     if not all(math.isfinite(v) for v in values) or values[1] <= 0 or values[2] <= 0:
         raise ValueError("Calibration must be finite; gain and noise_step must be positive")
     words = tuple(w for v in values for w in struct.unpack("<II", struct.pack("<d", v)))
-    return (1, int(bool(lossy)), block_depth, CONTEXTS[context], scale_bits, *words)
+    return (2, int(bool(lossy)), block_depth, scale_bits, *words)
 
 
 def default_chunks(shape, target_mib=8):
@@ -135,7 +132,7 @@ def create_dataset(group, name, *, shape=None, data=None, chunks=None,
     if not config & h5py.h5z.FILTER_CONFIG_ENCODE_ENABLED:
         raise RuntimeError("Radelta filter cannot encode")
     # The embedded filter cannot derive geometry through HDF5 callbacks, so
-    # supply 17 parameters (18 for uint8) and make the filter mandatory ourselves. This
+    # supply 16 parameters (17 for uint8) and make the filter mandatory ourselves. This
     # also works with SDK filters, which independently check the geometry.
     dcpl = h5py.h5p.create(h5py.h5p.DATASET_CREATE)
     dcpl.set_chunk(chunks)

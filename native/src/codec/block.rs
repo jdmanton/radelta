@@ -4,7 +4,7 @@ use super::context::{compact_context, q_context};
 use super::model::{EncodeSymbol, StaticModel};
 use super::{LANES, RANS_L};
 use crate::format::RAW_RECORD_BYTES;
-use crate::types::{ContextMode, Dims, RadeltaError, Result, DEFAULT_SCALE_BITS, MAX_SCALE_BITS};
+use crate::types::{Dims, RadeltaError, Result, DEFAULT_SCALE_BITS, MAX_SCALE_BITS};
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct BlockSpec {
@@ -310,7 +310,6 @@ fn decode_q_packed_one<const DEFAULT: bool>(
     width: usize,
     compact_count: usize,
     q_alphabet: usize,
-    mode: ContextMode,
     state: &mut u32,
     bytes: &[u8],
     pos: &mut usize,
@@ -318,12 +317,11 @@ fn decode_q_packed_one<const DEFAULT: bool>(
     total: usize,
     scale_bits: u8,
 ) -> Result<()> {
-    let mode = if DEFAULT { ContextMode::Mean } else { mode };
     let ctx = if x == 0 {
         compact_count + q_alphabet
     } else {
         let l = out[i - 1] as u8;
-        if y == 0 || (lz == 0 && !mode.uses_mean()) {
+        if y == 0 {
             compact_count + l as usize
         } else {
             let u = out[i - width] as u8;
@@ -332,7 +330,7 @@ fn decode_q_packed_one<const DEFAULT: bool>(
             } else {
                 out[i - plane] as u8
             };
-            compact_context(mode, l, u, z)
+            compact_context(l, u, z)
         }
     };
     let sym = rans_decode_packed_q::<DEFAULT>(state, bytes, pos, table, total, scale_bits, ctx)?;
@@ -407,11 +405,9 @@ pub(super) fn accumulate_block_counts<const DEFAULT: bool>(
     q: &[u8],
     dims: Dims,
     block: BlockSpec,
-    mode: ContextMode,
     q_alphabet: usize,
     r_alphabet: usize,
 ) {
-    let mode = if DEFAULT { ContextMode::Mean } else { mode };
     let plane = dims.x * dims.y;
     for lz in 0..block.depth {
         let gz = block.z0 + lz;
@@ -423,7 +419,7 @@ pub(super) fn accumulate_block_counts<const DEFAULT: bool>(
                     let x = $x;
                     let idx = row + x;
                     let qs = q[idx] as usize;
-                    let ctx = q_context(q, dims, block.z0, lz, y, x, mode, q_alphabet);
+                    let ctx = q_context(q, dims, block.z0, lz, y, x, q_alphabet);
                     acc.q[ctx * q_alphabet + qs] += 1;
 
                     let qq = qs as u16;
@@ -474,12 +470,10 @@ pub(super) fn encode_block<const DEFAULT: bool>(
     q: &[u8],
     dims: Dims,
     block: BlockSpec,
-    mode: ContextMode,
     q_alphabet: usize,
     q_model: &StaticModel,
     r_model: &StaticModel,
 ) -> Result<EncodedBlock> {
-    let mode = if DEFAULT { ContextMode::Mean } else { mode };
     let plane = dims.x * dims.y;
     let block_voxels = block.depth * plane;
     let mut q_states = [RANS_L; LANES];
@@ -500,7 +494,7 @@ pub(super) fn encode_block<const DEFAULT: bool>(
                     let lane = $lane;
                     let idx = row + x;
                     let qs = q[idx] as usize;
-                    let qctx = q_context(q, dims, block.z0, lz, y, x, mode, q_alphabet);
+                    let qctx = q_context(q, dims, block.z0, lz, y, x, q_alphabet);
                     rans_encode_symbol::<DEFAULT>(
                         &mut q_states[lane],
                         &mut q_bytes,
@@ -602,12 +596,10 @@ pub(super) struct PackedDecodeTables<'a> {
 pub(super) fn decode_q_block_into_packed<const DEFAULT: bool>(
     block: &BorrowedEncodedBlock<'_>,
     dims: Dims,
-    mode: ContextMode,
     q_alphabet: usize,
     tables: &PackedDecodeTables<'_>,
     out: &mut [u16],
 ) -> Result<()> {
-    let mode = if DEFAULT { ContextMode::Mean } else { mode };
     let plane = dims.x * dims.y;
     let n = block.depth * plane;
     if out.len() != n {
@@ -618,7 +610,7 @@ pub(super) fn decode_q_block_into_packed<const DEFAULT: bool>(
 
     let mut q_states = block.q_states;
     let mut q_pos = block.q_bytes.len();
-    let compact_count = mode.compact_count(q_alphabet);
+    let compact_count = super::context::compact_count(q_alphabet);
     let zero_freq = if DEFAULT {
         let entry = tables.q[0];
         if entry & 0xff == 0 {
@@ -650,7 +642,6 @@ pub(super) fn decode_q_block_into_packed<const DEFAULT: bool>(
                     dims.x,
                     compact_count,
                     q_alphabet,
-                    mode,
                     &mut q_states[lane],
                     block.q_bytes,
                     &mut q_pos,
@@ -694,7 +685,6 @@ pub(super) fn decode_q_block_into_packed<const DEFAULT: bool>(
                     dims.x,
                     compact_count,
                     q_alphabet,
-                    mode,
                     &mut q_states[0],
                     block.q_bytes,
                     &mut q_pos,
@@ -712,7 +702,6 @@ pub(super) fn decode_q_block_into_packed<const DEFAULT: bool>(
                     dims.x,
                     compact_count,
                     q_alphabet,
-                    mode,
                     &mut q_states[1],
                     block.q_bytes,
                     &mut q_pos,
@@ -730,7 +719,6 @@ pub(super) fn decode_q_block_into_packed<const DEFAULT: bool>(
                     dims.x,
                     compact_count,
                     q_alphabet,
-                    mode,
                     &mut q_states[2],
                     block.q_bytes,
                     &mut q_pos,
@@ -748,7 +736,6 @@ pub(super) fn decode_q_block_into_packed<const DEFAULT: bool>(
                     dims.x,
                     compact_count,
                     q_alphabet,
-                    mode,
                     &mut q_states[3],
                     block.q_bytes,
                     &mut q_pos,
@@ -771,7 +758,6 @@ pub(super) fn decode_q_block_into_packed<const DEFAULT: bool>(
                     dims.x,
                     compact_count,
                     q_alphabet,
-                    mode,
                     &mut q_states[lane],
                     block.q_bytes,
                     &mut q_pos,
@@ -795,12 +781,11 @@ pub(super) fn decode_q_block_into_packed<const DEFAULT: bool>(
 pub(super) fn decode_block_into_packed<const DEFAULT: bool>(
     block: &BorrowedEncodedBlock<'_>,
     dims: Dims,
-    mode: ContextMode,
     q_alphabet: usize,
     tables: &PackedDecodeTables<'_>,
     out: &mut [u16],
 ) -> Result<()> {
-    decode_q_block_into_packed::<DEFAULT>(block, dims, mode, q_alphabet, tables, out)?;
+    decode_q_block_into_packed::<DEFAULT>(block, dims, q_alphabet, tables, out)?;
 
     // Residuals have no spatial dependency, so groups of four map directly to
     // the four serialized rANS lanes and can be explicitly unrolled.
@@ -875,10 +860,8 @@ pub(super) fn accumulate_q_block_counts<const DEFAULT: bool>(
     q: &[u8],
     dims: Dims,
     block: BlockSpec,
-    mode: ContextMode,
     q_alphabet: usize,
 ) {
-    let mode = if DEFAULT { ContextMode::Mean } else { mode };
     let plane = dims.x * dims.y;
     for lz in 0..block.depth {
         let gz = block.z0 + lz;
@@ -890,7 +873,7 @@ pub(super) fn accumulate_q_block_counts<const DEFAULT: bool>(
                     let x = $x;
                     let idx = row + x;
                     let qs = q[idx] as usize;
-                    let ctx = q_context(q, dims, block.z0, lz, y, x, mode, q_alphabet);
+                    let ctx = q_context(q, dims, block.z0, lz, y, x, q_alphabet);
                     acc[ctx * q_alphabet + qs] += 1;
                 }};
             }
@@ -934,11 +917,9 @@ pub(super) fn encode_q_only_block<const DEFAULT: bool>(
     q: &[u8],
     dims: Dims,
     block: BlockSpec,
-    mode: ContextMode,
     q_alphabet: usize,
     q_model: &StaticModel,
 ) -> Result<EncodedBlock> {
-    let mode = if DEFAULT { ContextMode::Mean } else { mode };
     let plane = dims.x * dims.y;
     let block_voxels = block.depth * plane;
     let mut q_states = [RANS_L; LANES];
@@ -957,7 +938,7 @@ pub(super) fn encode_q_only_block<const DEFAULT: bool>(
                     let lane = $lane;
                     let idx = row + x;
                     let qs = q[idx] as usize;
-                    let qctx = q_context(q, dims, block.z0, lz, y, x, mode, q_alphabet);
+                    let qctx = q_context(q, dims, block.z0, lz, y, x, q_alphabet);
                     rans_encode_symbol::<DEFAULT>(
                         &mut q_states[lane],
                         &mut q_bytes,
@@ -1041,7 +1022,7 @@ mod tests {
     use super::super::model::StaticModel;
     use super::super::transform::make_sqrt_lut;
     use super::*;
-    use crate::types::{ContextMode, Dims, DEFAULT_SCALE_BITS, MAX_SCALE_BITS, MIN_SCALE_BITS};
+    use crate::types::{Dims, DEFAULT_SCALE_BITS, MAX_SCALE_BITS, MIN_SCALE_BITS};
 
     #[test]
     fn raw_plan_counts_record_and_shared_model_overhead() {
@@ -1179,7 +1160,7 @@ mod tests {
                 let q: Vec<_> = input.iter().map(|&v| make_sqrt_lut()[v as usize]).collect();
                 let alphabet = q.iter().copied().max().unwrap() as usize + 1;
                 let r_alphabet = 2 * (alphabet - 1) + 1;
-                let contexts = q_context_count(alphabet, ContextMode::Mean);
+                let contexts = q_context_count(alphabet);
                 let mut general = Counts::new(contexts * alphabet, alphabet * r_alphabet);
                 let mut fast = Counts::new(contexts * alphabet, alphabet * r_alphabet);
                 let mut q_only = vec![0; contexts * alphabet];
@@ -1191,28 +1172,13 @@ mod tests {
                         &q,
                         dims,
                         block,
-                        ContextMode::Mean,
                         alphabet,
                         r_alphabet,
                     );
                     accumulate_block_counts::<true>(
-                        &mut fast,
-                        &input,
-                        &q,
-                        dims,
-                        block,
-                        ContextMode::Mean,
-                        alphabet,
-                        r_alphabet,
+                        &mut fast, &input, &q, dims, block, alphabet, r_alphabet,
                     );
-                    accumulate_q_block_counts::<true>(
-                        &mut q_only,
-                        &q,
-                        dims,
-                        block,
-                        ContextMode::Mean,
-                        alphabet,
-                    );
+                    accumulate_q_block_counts::<true>(&mut q_only, &q, dims, block, alphabet);
                 }
                 assert_eq!(general.q, fast.q);
                 assert_eq!(general.r, fast.r);
@@ -1232,41 +1198,15 @@ mod tests {
                     scale_bits: DEFAULT_SCALE_BITS,
                 };
                 for block in blocks {
-                    let reference = encode_block::<false>(
-                        &input,
-                        &q,
-                        dims,
-                        block,
-                        ContextMode::Mean,
-                        alphabet,
-                        &qm,
-                        &rm,
-                    )
-                    .unwrap();
-                    let encoded = encode_block::<true>(
-                        &input,
-                        &q,
-                        dims,
-                        block,
-                        ContextMode::Mean,
-                        alphabet,
-                        &qm,
-                        &rm,
-                    )
-                    .unwrap();
+                    let reference =
+                        encode_block::<false>(&input, &q, dims, block, alphabet, &qm, &rm).unwrap();
+                    let encoded =
+                        encode_block::<true>(&input, &q, dims, block, alphabet, &qm, &rm).unwrap();
                     assert_eq!(reference.q_states, encoded.q_states);
                     assert_eq!(reference.r_states, encoded.r_states);
                     assert_eq!(reference.q_bytes, encoded.q_bytes);
                     assert_eq!(reference.r_bytes, encoded.r_bytes);
-                    let only = encode_q_only_block::<true>(
-                        &q,
-                        dims,
-                        block,
-                        ContextMode::Mean,
-                        alphabet,
-                        &qm,
-                    )
-                    .unwrap();
+                    let only = encode_q_only_block::<true>(&q, dims, block, alphabet, &qm).unwrap();
                     assert_eq!(reference.q_states, only.q_states);
                     assert_eq!(reference.q_bytes, only.q_bytes);
                     let borrowed = BorrowedEncodedBlock {
@@ -1286,7 +1226,6 @@ mod tests {
                     decode_block_into_packed::<false>(
                         &borrowed,
                         dims,
-                        ContextMode::Mean,
                         alphabet,
                         &tables,
                         &mut general_out,
@@ -1295,7 +1234,6 @@ mod tests {
                     decode_block_into_packed::<true>(
                         &borrowed,
                         dims,
-                        ContextMode::Mean,
                         alphabet,
                         &tables,
                         &mut fast_out,
@@ -1306,7 +1244,6 @@ mod tests {
                     decode_q_block_into_packed::<true>(
                         &borrowed,
                         dims,
-                        ContextMode::Mean,
                         alphabet,
                         &tables,
                         &mut fast_out,
@@ -1327,7 +1264,6 @@ mod tests {
                         let a = decode_q_block_into_packed::<false>(
                             &broken,
                             dims,
-                            ContextMode::Mean,
                             alphabet,
                             &tables,
                             &mut general_out,
@@ -1335,7 +1271,6 @@ mod tests {
                         let b = decode_q_block_into_packed::<true>(
                             &broken,
                             dims,
-                            ContextMode::Mean,
                             alphabet,
                             &tables,
                             &mut fast_out,

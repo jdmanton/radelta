@@ -407,8 +407,8 @@ mod tests {
     }
 
     #[test]
-    fn golden_rdm2_v1_decodes() {
-        let encoded = include_bytes!("../tests/fixtures/rdm2_reference_v1.rdlt");
+    fn golden_rdm2_v2_decodes() {
+        let encoded = include_bytes!("../tests/fixtures/rdm2_reference_v2.rdlt");
         let (expected, dims) = golden_rdm2_expected();
         let (decoded, decoded_dims) = decompress_u16_nd(encoded).unwrap();
         assert_eq!(decoded_dims, dims);

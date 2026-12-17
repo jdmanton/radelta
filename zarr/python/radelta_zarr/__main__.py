@@ -108,7 +108,6 @@ def main(argv=None):
             p.add_argument("--gain-e-per-adu", type=float)
             p.add_argument("--noise-step", type=float, default=2)
             p.add_argument("--block-depth", type=int, default=4)
-            p.add_argument("--context", choices=("mean", "mean-signs", "signed3", "signs"), default="mean")
             p.add_argument("--scale-bits", type=int, default=10)
         if command == "encode":
             p.add_argument("--workers", type=int, help="concurrent chunk writes (default: up to 4 CPU workers)")
@@ -144,7 +143,7 @@ def main(argv=None):
                 raise ValueError("--lossy requires --offset-adu and --gain-e-per-adu")
             options = dict(lossy=args.lossy, offset_adu=args.offset_adu if args.offset_adu is not None else 0,
                 gain_e_per_adu=args.gain_e_per_adu if args.gain_e_per_adu is not None else 1,
-                noise_step=args.noise_step, block_depth=args.block_depth, context=args.context, scale_bits=args.scale_bits)
+                noise_step=args.noise_step, block_depth=args.block_depth, scale_bits=args.scale_bits)
         if args.command == "repack":
             progress = Progress()
             repack(args.input, args.output, chunks=args.chunks, compression=args.compression, progress=progress, **options)

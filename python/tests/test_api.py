@@ -78,14 +78,14 @@ class ArrayTests(unittest.TestCase):
         self.assertEqual(len(freed), 2)
         self.assertEqual(freed, allocated)
 
-    def test_layout_strides_endianness_and_contexts(self):
+    def test_layout_strides_endianness(self):
         for axes in ("yx", "zyx", "tyx", "tzyx", "tczyx", "xztcy"):
             shape = tuple(dict(t=2, c=2, z=3, y=5, x=7)[a] for a in axes)
             original = (np.arange(np.prod(shape), dtype=np.uint32)*37 % 65536).reshape(shape)
-            for dtype, context in itertools.product(("<u2", ">u2"), ("mean", "mean-signs", "signed3", "signs")):
+            for dtype in ("<u2", ">u2"):
                 image = original.astype(dtype)[tuple(slice(None, None, -1) for _ in axes)]
-                with self.subTest(axes=axes, dtype=dtype, context=context):
-                    encoded = radelta.compress(image, axes=axes, context=context)
+                with self.subTest(axes=axes, dtype=dtype):
+                    encoded = radelta.compress(image, axes=axes)
                     decoded = radelta.decompress(encoded)
                     self.assertIn(encoded[:4], (b"RDL1", b"RDM2"))
                     self.assertEqual(decoded.shape, image.shape)
@@ -105,7 +105,7 @@ class ArrayTests(unittest.TestCase):
         image = np.arange(63, dtype=np.uint16).reshape(7, 9)
         for data, options in ((image.astype(np.float32), {}), (image, {"axes": "qq"}),
                               (image, {"axes": ""}), (image, {"axes": 12}),
-                              (image, {"scale_bits": 7}), (image, {"context": "unknown"}),
+                              (image, {"scale_bits": 7}),
                               (image, {"block_depth": -1}), (image, {"gain_e_per_adu": 0})):
             with self.subTest(options=options), self.assertRaises(ValueError):
                 radelta.compress(data, **options)

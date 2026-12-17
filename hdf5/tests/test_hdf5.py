@@ -55,7 +55,7 @@ class FilterTests(unittest.TestCase):
                 self.assertEqual(dcpl.get_nfilters(), 1)
                 # Some supported h5py builds use a 16-word get_filter() buffer but can
                 # return the full parameter count. Entries beyond 16 are then
-                # garbage, even when len(params) >= 18. Check the byte width
+                # garbage, even when len(params) >= 17. Check the byte width
                 # through dtype/pixel round trips and verify actual filtering.
                 ds.id.flush()
                 mask, payload = ds.id.read_direct_chunk((0, 0, 0))
@@ -67,14 +67,13 @@ class FilterTests(unittest.TestCase):
                 np.testing.assert_array_equal(f["images"][:], expected)
                 np.testing.assert_array_equal(f["images"][:, ::2, :], expected[:, ::2, :])
 
-    def test_ranks_endianness_edges_contexts(self):
+    def test_ranks_endianness_edges(self):
         for shape, chunks in (((13, 17), (7, 9)), ((5, 13, 17), (3, 7, 9)),
                               ((2, 5, 13, 17), (2, 3, 7, 9)),
                               ((2, 2, 5, 13, 17), (2, 2, 3, 7, 9))):
             for dtype in ("<u2", ">u2"):
-                for context in ("mean", "mean-signs", "signed3", "signs"):
-                    with self.subTest(shape=shape, dtype=dtype, context=context):
-                        self.roundtrip(shape, chunks, dtype, context=context)
+                with self.subTest(shape=shape, dtype=dtype):
+                    self.roundtrip(shape, chunks, dtype)
 
     def test_lossy_calibration(self):
         data = np.arange(4000, dtype=np.uint16).reshape(5, 20, 40)
@@ -137,7 +136,7 @@ class FilterTests(unittest.TestCase):
             for dtype in (np.float32, np.int16, np.uint32):
                 with self.assertRaises(ValueError):
                     create_dataset(f, "bad", shape=(10, 10), dtype=dtype)
-            for opts in ({"scale_bits": 12}, {"context": "unknown"},
+            for opts in ({"scale_bits": 12},
                          {"lossy": True, "gain_e_per_adu": 0}, {"noise_step": float("nan")}):
                 with self.assertRaises(ValueError):
                     create_dataset(f, "bad", shape=(10, 10), **opts)
@@ -147,7 +146,7 @@ class FilterTests(unittest.TestCase):
                                      chunks=(5, 5), compression=FILTER_ID)
             with self.assertRaises(ValueError):
                 f.create_dataset("bad", shape=(10, 10), dtype="u2", chunks=(5, 5),
-                                 compression=FILTER_ID, compression_opts=(99,)*11)
+                                 compression=FILTER_ID, compression_opts=(99,)*10)
             with self.assertRaises(ValueError):
                 f.create_dataset("bad", shape=(10, 10), dtype="u2", chunks=(5, 5),
                                  compression=FILTER_ID, shuffle=True)

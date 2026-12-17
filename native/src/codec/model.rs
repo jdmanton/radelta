@@ -11,7 +11,7 @@ pub(super) const MAX_Q_ALPHABET: usize = 256;
 
 const MAX_R_ALPHABET: usize = 511;
 
-const MAX_MODEL_CONTEXTS: usize = MAX_Q_ALPHABET * 5 * 5 + MAX_Q_ALPHABET + 1;
+const MAX_MODEL_CONTEXTS: usize = super::context::q_context_count(MAX_Q_ALPHABET);
 
 #[derive(Debug, Clone, Copy, Default)]
 pub(super) struct EncodeSymbol {

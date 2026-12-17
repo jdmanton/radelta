@@ -66,11 +66,9 @@ integer square root. Calibrated lossy encoding instead quantises
 `2*sqrt(max((ADU-offset)*gain, 0))` using the supplied noise step. Decoding uses
 the stored calibration to reconstruct the signal.
 
-The default `Mean` context models `q` from causal neighbours using their exact
-sum. `MeanSigns` also conditions on the ordering of the left and upper
-neighbours. `Signs` and `Signed3` use median-based contexts. Lossless remainders
-are conditioned on `q`. Integer histograms are combined across blocks to train
-static probability models for the volume or streaming chunk.
+The mean predictor models `q` from the exact sum of causal neighbours.
+Lossless remainders are conditioned on `q`. Integer histograms are combined
+across blocks to train static probability models for the volume or streaming chunk.
 
 Probability normalization uses integer arithmetic with deterministic rounding
 and tie handling. Models track sorted nonempty contexts, and serialization and
@@ -79,8 +77,8 @@ their entire probability total to that symbol. Reciprocal tables are shared
 immutable data initialized on demand for the supported probability precisions.
 
 Four interleaved rANS states encode each block. Specialized kernels implement
-the default mean context and precision; general kernels handle the other
-settings. Runs of zeros share histogram and context work only when the causal
+the default ten-bit precision. General kernels handle other precisions.
+Runs of zeros share histogram and context work only when the causal
 neighbourhood satisfies the exact zero conditions. A decoder processes a group
 as zeros only when every corresponding rANS slot selects zero.
 

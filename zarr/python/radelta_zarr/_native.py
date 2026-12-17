@@ -13,12 +13,11 @@ import numpy as np
 VERSION = "0.9.4"
 CODEC_ID = "radelta.radelta"
 _FRAME = struct.Struct("<4sBBHQI")
-_CONTEXT = {"signed3": 0, "signs": 1, "mean": 2, "mean-signs": 3}
 MAX_CHUNK_BYTES = (1 << 32) - 1
 
 
 class Options(ct.Structure):
-    _fields_ = [("block_depth", ct.c_uint32), ("context_mode", ct.c_uint32), ("scale_bits", ct.c_uint32)]
+    _fields_ = [("block_depth", ct.c_uint32), ("scale_bits", ct.c_uint32)]
 
 
 class LossyOptions(ct.Structure):
@@ -35,11 +34,11 @@ def validate_axes(axes, ndim=None):
 
 
 def validate_options(options):
-    allowed = {"lossy", "offset_adu", "gain_e_per_adu", "noise_step", "block_depth", "context", "scale_bits"}
+    allowed = {"lossy", "offset_adu", "gain_e_per_adu", "noise_step", "block_depth", "scale_bits"}
     if set(options) - allowed:
         raise ValueError(f"Unknown codec options: {set(options)-allowed}")
     result = dict(lossy=False, offset_adu=0., gain_e_per_adu=1., noise_step=2.,
-                  block_depth=4, context="mean", scale_bits=10)
+                  block_depth=4, scale_bits=10)
     result.update(options)
     if not isinstance(result["lossy"], bool):
         raise ValueError("lossy must be boolean")
@@ -56,8 +55,6 @@ def validate_options(options):
         result[name] = int(n)
     if result["scale_bits"] != 0 and not 8 <= result["scale_bits"] <= 11:
         raise ValueError("scale_bits must be 0 or 8..11")
-    if result["context"] not in _CONTEXT:
-        raise ValueError(f"Unsupported context: {result['context']}")
     return result
 
 
@@ -115,8 +112,8 @@ def encode_chunk(pixels, axes, options):
     axes = validate_axes(axes, len(shape))
     native_axes = "".join(a for a in "tczyx" if a in axes)
     src = np.ascontiguousarray(pixels.transpose(tuple(axes.index(a) for a in native_axes)), dtype=np.uint16)
-    opts = Options(options["block_depth"], _CONTEXT[options["context"]], options["scale_bits"])
-    lossy = LossyOptions(opts.block_depth, opts.context_mode, opts.scale_bits,
+    opts = Options(options["block_depth"], options["scale_bits"])
+    lossy = LossyOptions(opts.block_depth, opts.scale_bits,
                          options["offset_adu"], options["gain_e_per_adu"], options["noise_step"])
     encoded = ct.POINTER(ct.c_uint8)()
     size = ct.c_size_t()

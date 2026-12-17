@@ -6,7 +6,6 @@ import operator
 import numpy as np
 
 PREFIX = b"radelta-python:1\n"
-CONTEXTS = {"signed3": 0, "signs": 1, "mean": 2, "mean-signs": 3}
 
 
 def layout(shape, axes=None, dtype=np.uint16):

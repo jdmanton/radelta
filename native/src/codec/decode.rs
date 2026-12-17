@@ -14,14 +14,13 @@ use crate::format::{
 };
 use crate::metadata;
 use crate::types::{
-    ContextMode, Dims, RadeltaError, Result, DEFAULT_SCALE_BITS, MAX_SCALE_BITS, MIN_SCALE_BITS,
+    Dims, RadeltaError, Result, DEFAULT_SCALE_BITS, MAX_SCALE_BITS, MIN_SCALE_BITS,
 };
 use rayon::prelude::*;
 
 struct ParsedLosslessStream<'a> {
     dims: Dims,
     block_depth: usize,
-    mode: ContextMode,
     scale_bits: u8,
     q_alphabet: usize,
     q_model: Option<StaticModel>,
@@ -76,7 +75,6 @@ fn parse_lossless_stream(data: &[u8]) -> Result<ParsedLosslessStream<'_>> {
     if lanes != LANES {
         return Err(RadeltaError(format!("unsupported lane count {lanes}")));
     }
-    let mode = ContextMode::from_u8(rd.u8()?)?;
     let _reserved = rd.u8()?;
     let q_model_len = rd.u32()? as usize;
     let r_model_len = rd.u32()? as usize;
@@ -107,7 +105,7 @@ fn parse_lossless_stream(data: &[u8]) -> Result<ParsedLosslessStream<'_>> {
         {
             return Err(RadeltaError("model/header alphabet mismatch".into()));
         }
-        if q_model.contexts != q_context_count(q_alphabet, mode) {
+        if q_model.contexts != q_context_count(q_alphabet) {
             return Err(RadeltaError("q context-table shape mismatch".into()));
         }
         (Some(q_model), Some(r_model))
@@ -184,7 +182,6 @@ fn parse_lossless_stream(data: &[u8]) -> Result<ParsedLosslessStream<'_>> {
     Ok(ParsedLosslessStream {
         dims,
         block_depth,
-        mode,
         scale_bits,
         q_alphabet,
         q_model,
@@ -241,15 +238,8 @@ fn decode_lossless_stream_into(stream: &ParsedLosslessStream<'_>, out: &mut [u16
                 return Ok(());
             }
             default_kernel!(
-                stream.mode == ContextMode::Mean && stream.scale_bits == DEFAULT_SCALE_BITS,
-                decode_block_into_packed(
-                    block,
-                    stream.dims,
-                    stream.mode,
-                    stream.q_alphabet,
-                    &tables,
-                    chunk,
-                )
+                stream.scale_bits == DEFAULT_SCALE_BITS,
+                decode_block_into_packed(block, stream.dims, stream.q_alphabet, &tables, chunk,)
             )
         })?;
 
@@ -285,7 +275,6 @@ pub(crate) fn inspect_lossless_dims(data: &[u8]) -> Result<Dims> {
 struct ParsedLossyStream<'a> {
     dims: Dims,
     block_depth: usize,
-    mode: ContextMode,
     q_alphabet: usize,
     q_model: Option<StaticModel>,
     blocks: Vec<BorrowedEncodedBlock<'a>>,
@@ -332,7 +321,6 @@ fn parse_lossy_stream(data: &[u8]) -> Result<ParsedLossyStream<'_>> {
     if lanes != LANES {
         return Err(RadeltaError(format!("unsupported lane count {lanes}")));
     }
-    let mode = ContextMode::from_u8(rd.u8()?)?;
     let _reserved = rd.u8()?;
     let offset_adu = rd.f64()?;
     let gain_e_per_adu = rd.f64()?;
@@ -363,7 +351,7 @@ fn parse_lossy_stream(data: &[u8]) -> Result<ParsedLossyStream<'_>> {
         if q_model.scale_bits != scale_bits {
             return Err(RadeltaError("model/header scale-bit mismatch".into()));
         }
-        if q_model.alphabet != q_alphabet || q_model.contexts != q_context_count(q_alphabet, mode) {
+        if q_model.alphabet != q_alphabet || q_model.contexts != q_context_count(q_alphabet) {
             return Err(RadeltaError("lossy q model/header shape mismatch".into()));
         }
         Some(q_model)
@@ -437,7 +425,6 @@ fn parse_lossy_stream(data: &[u8]) -> Result<ParsedLossyStream<'_>> {
     Ok(ParsedLossyStream {
         dims,
         block_depth,
-        mode,
         q_alphabet,
         q_model,
         blocks,
@@ -488,15 +475,8 @@ fn decode_lossy_stream_into(stream: &ParsedLossyStream<'_>, out: &mut [u16]) -> 
             // Context prediction needs q throughout this block. Reconstruct only
             // after all its q symbols are decoded; blocks are independent.
             default_kernel!(
-                stream.mode == ContextMode::Mean && tables.scale_bits == DEFAULT_SCALE_BITS,
-                decode_q_block_into_packed(
-                    block,
-                    stream.dims,
-                    stream.mode,
-                    stream.q_alphabet,
-                    &tables,
-                    chunk,
-                )
+                tables.scale_bits == DEFAULT_SCALE_BITS,
+                decode_q_block_into_packed(block, stream.dims, stream.q_alphabet, &tables, chunk,)
             )?;
             for pixel in chunk {
                 *pixel = stream.reconstruction[*pixel as usize];
@@ -658,7 +638,7 @@ mod tests {
         assert!(stream.blocks.iter().all(|b| b.raw));
         assert!(stream.q_model.is_none() && stream.r_model.is_none());
         assert_eq!(stats.model_bytes, 0);
-        assert_eq!(encoded.len(), input.len() * 2 + 48 + 3 * RAW_RECORD_BYTES);
+        assert_eq!(encoded.len(), input.len() * 2 + 47 + 3 * RAW_RECORD_BYTES);
         assert_eq!(decompress_u16(&encoded).unwrap().0, input);
         let mut direct = vec![0; input.len()];
         decompress_u16_into(&encoded, &mut direct).unwrap();
@@ -734,7 +714,7 @@ mod tests {
         let stream = parse_lossy_stream(&encoded).unwrap();
         assert!(stream.blocks.iter().all(|b| b.raw));
         assert!(stream.q_model.is_none());
-        assert_eq!(encoded.len(), input.len() + 68 + 2 * RAW_RECORD_BYTES);
+        assert_eq!(encoded.len(), input.len() + 67 + 2 * RAW_RECORD_BYTES);
         let expected: Vec<_> = input
             .iter()
             .map(|&v| lossy_reconstruct(lossy_quantize(v, 0.0, 1.0, 2.0) as u8, 0.0, 1.0, 2.0))
