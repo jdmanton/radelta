@@ -202,9 +202,7 @@ pub fn compress_u16_with_stats(
         .map(|batch| {
             let mut acc = Counts::new(q_count_len, r_count_len);
             for &block in batch {
-                accumulate_block_counts(
-                    &mut acc, input, &q, dims, block, q_alphabet, r_alphabet,
-                );
+                accumulate_block_counts(&mut acc, input, &q, dims, block, q_alphabet, r_alphabet);
             }
             acc
         })

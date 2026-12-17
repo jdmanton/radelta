@@ -3,11 +3,29 @@
 Small Radelta and TIFF files used by the Rust test suite to check decoding,
 multidimensional handling and image input.
 
-The Radelta fixtures use format version 1 with header and block CRC-32s, block
+The two `*_reference_v1.rdlt` fixtures use format version 1 with header and block CRC-32s, block
 depth 2 and raw blocks. These fixtures contain no probability tables.
 Pixel values are defined by `golden_rdl1_expected` and `golden_rdm2_expected`
 in `src/codec/test_support.rs`.
 `manifest.json` records their dimensions, options and SHA-256 hashes.
+
+`rdl1_rans_v1.rdlt` contains a 17 × 9 × 3 volume in two entropy-coded
+blocks of depths 2 and 1. Both blocks use nonempty q and r stacks. The odd
+row width exercises lane continuity, and 65535 gives q=255 and r=510.
+For zero-based linear pixel index i, select entry `(5*i + i//7 + i//31) % 8`
+from `[0, 1, 2, 3, 4, 7, 8, 65535]`.
+
+From the repository root, run these checks with standard Python 3.8+ and
+assertions enabled.
+
+```sh
+python scripts/rdl1_vector.py
+python scripts/read_rdl1_vector.py
+```
+
+The first command checks the fixture byte for byte. The second parses it
+independently and checks all pixels. The Rust test `python_rans_vector_decodes`
+checks the native decoder against the same pixel formula.
 
 `planar_u16_lzw_tiles.tif` is a little-endian, unsigned 16-bit TIFF with two
 pages, three planar samples per page, 19 × 17 pixels per sample and 16 × 16 LZW

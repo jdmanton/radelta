@@ -42,5 +42,17 @@
       16
     ],
     "generator": "NumPy uint16 pixels and tifffile with imagecodecs; see README.md"
+  },
+  "rdl1_rans_v1.rdlt": {
+    "sha256": "350d9b114e0c11fe56ca493627c057cd959406f39658f4d1649d09927fa9eb1d",
+    "dims": {
+      "x": 17,
+      "y": 9,
+      "z": 3
+    },
+    "options": {
+      "block_depth": 2
+    },
+    "generator": "python scripts/rdl1_vector.py --write"
   }
 }

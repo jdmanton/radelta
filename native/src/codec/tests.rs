@@ -183,6 +183,19 @@ fn lossy_packed_decoder_roundtrips_block_depths() {
 }
 
 #[test]
+fn python_rans_vector_decodes() {
+    let encoded = include_bytes!("../../tests/fixtures/rdl1_rans_v1.rdlt");
+    let dims = Dims { x: 17, y: 9, z: 3 };
+    let values = [0, 1, 2, 3, 4, 7, 8, u16::MAX];
+    let (pixels, shape) = decompress_u16(encoded).unwrap();
+    assert_eq!(shape, dims);
+    assert_eq!(pixels.len(), dims.voxels().unwrap());
+    for (i, &pixel) in pixels.iter().enumerate() {
+        assert_eq!(pixel, values[(5 * i + i / 7 + i / 31) % 8], "pixel {i}");
+    }
+}
+
+#[test]
 fn golden_rdl1_v1_decodes() {
     let encoded = include_bytes!("../../tests/fixtures/rdl1_reference_v1.rdlt");
     let (expected, dims) = golden_rdl1_expected();

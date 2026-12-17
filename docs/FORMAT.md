@@ -46,8 +46,8 @@ Using the sum retains the one-third increments of the mean without
 floating-point arithmetic. On the first local Z plane, use
 `Z = floor((L + U) / 2)` so upper neighbours remain useful at block boundaries.
 
-Let `B = 3 * q_alphabet`. At `x=0`, use context `B + q_alphabet`.
-Otherwise at `y=0`, use `B + L`. Each model has `B + q_alphabet + 1`
+Let `q_alphabet = q_max + 1` and `B = 3 * q_alphabet`. At `x=0`, use context `B + q_alphabet`.
+Otherwise at `y=0`, use `B + L`. The q model has `B + q_alphabet + 1`
 contexts. Prediction never reads across a block boundary.
 
 ## Coding r
@@ -81,6 +81,55 @@ RANS_L = 1 << 23
 ```
 
 Independent Z blocks have independent rANS states and byte stacks, allowing block-level parallelism.
+
+### Implementing the rANS streams
+
+The q and r streams each have four independent states and **one byte stack
+shared by their four lanes**. RDLQ uses only q. In each block, number the
+voxels from zero in Z,Y,X order with X fastest. Voxel `i` uses lane `i % 4`
+in both streams. Continue the index across rows and planes. Restart at each
+block. Even an identity operation such as r for q=0 occupies its lane position.
+
+Use the frequencies stored in the model. Each nonempty row sums to 512.
+A symbol of frequency `f` occupies slots `[c, c + f)`, where `c` is the sum
+of frequencies of all smaller symbols in the same context. In RDL1 the r
+model has `q_alphabet` contexts and `2 * q_max + 1` symbols per context.
+
+For encoding, initialize each lane to `RANS_L` and visit voxels in reverse
+order. Look up the context using the original q values. For the selected
+lane state `s`, apply the following integer operations.
+
+```text
+while s >= ((RANS_L >> 9) << 8) * f:
+    stack.append(s & 255)
+    s = s >> 8
+s = (s // f) * 512 + (s % f) + c
+```
+
+Use unsigned arithmetic. The threshold reaches 2^31 when f is 512.
+Store the four final states in lane order 0 through 3 and each stack in
+append order, following the record layout below.
+
+For decoding, load the stored states and visit voxels in forward order.
+Decode q before r so the remainder context is available.
+
+```text
+slot = s & 511
+(symbol, f, c) = lookup(context, slot)
+s = f * (s >> 9) + (slot - c)
+while s < RANS_L:
+    s = (s << 8) | stack.pop()
+```
+
+Pop from the **end** of the corresponding stack. Reject missing slots,
+stack underflow and unused bytes. A correctly encoded stream returns all
+four lanes to `RANS_L`.
+
+The [Python encoder](../scripts/rdl1_vector.py) and
+[scalar decoder](../scripts/read_rdl1_vector.py) walk through a
+[compressed test vector](../native/tests/fixtures/rdl1_rans_v1.rdlt).
+Frequency allocation can differ between encoders. Compare reconstructed
+pixels when checking interoperability.
 
 ## Lossless single-volume file: RDL1
 

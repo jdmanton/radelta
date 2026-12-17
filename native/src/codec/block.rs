@@ -444,26 +444,14 @@ pub(super) fn encode_block(
                     let idx = row + x;
                     let qs = q[idx] as usize;
                     let qctx = q_context(q, dims, block.z0, lz, y, x, q_alphabet);
-                    rans_encode_symbol(
-                        &mut q_states[lane],
-                        &mut q_bytes,
-                        q_model,
-                        qctx,
-                        qs,
-                    )?;
+                    rans_encode_symbol(&mut q_states[lane], &mut q_bytes, q_model, qctx, qs)?;
 
                     // Zero-valued pixels carry no remainder information. Omitting
                     // this identity operation preserves lane order and byte output.
                     if qs != 0 {
                         let qq = qs as u16;
                         let r = (input[idx] - qq * qq) as usize;
-                        rans_encode_symbol(
-                            &mut r_states[lane],
-                            &mut r_bytes,
-                            r_model,
-                            qs,
-                            r,
-                        )?;
+                        rans_encode_symbol(&mut r_states[lane], &mut r_bytes, r_model, qs, r)?;
                     }
                 }};
             }
@@ -478,8 +466,7 @@ pub(super) fn encode_block(
             while x >= 4 {
                 x -= 4;
                 if let Some(symbol) = zero_symbol {
-                    if x > 0 && y > 0 && zero_q_neighborhood::<4>(q, row + x, dims.x, plane, lz)
-                    {
+                    if x > 0 && y > 0 && zero_q_neighborhood::<4>(q, row + x, dims.x, plane, lz) {
                         rans_encode_prepared(&mut q_states[3], &mut q_bytes, symbol);
                         rans_encode_prepared(&mut q_states[2], &mut q_bytes, symbol);
                         rans_encode_prepared(&mut q_states[1], &mut q_bytes, symbol);
@@ -827,13 +814,7 @@ pub(super) fn encode_q_only_block(
                     let idx = row + x;
                     let qs = q[idx] as usize;
                     let qctx = q_context(q, dims, block.z0, lz, y, x, q_alphabet);
-                    rans_encode_symbol(
-                        &mut q_states[lane],
-                        &mut q_bytes,
-                        q_model,
-                        qctx,
-                        qs,
-                    )?;
+                    rans_encode_symbol(&mut q_states[lane], &mut q_bytes, q_model, qctx, qs)?;
                 }};
             }
             // Preserve reverse symbol/byte-stack order while making the
@@ -847,8 +828,7 @@ pub(super) fn encode_q_only_block(
             while x >= 4 {
                 x -= 4;
                 if let Some(symbol) = zero_symbol {
-                    if x > 0 && y > 0 && zero_q_neighborhood::<4>(q, row + x, dims.x, plane, lz)
-                    {
+                    if x > 0 && y > 0 && zero_q_neighborhood::<4>(q, row + x, dims.x, plane, lz) {
                         rans_encode_prepared(&mut q_states[3], &mut q_bytes, symbol);
                         rans_encode_prepared(&mut q_states[2], &mut q_bytes, symbol);
                         rans_encode_prepared(&mut q_states[1], &mut q_bytes, symbol);
@@ -1093,8 +1073,7 @@ mod tests {
                     ((expected_state / freq) << SCALE_BITS) + expected_state % freq + cum;
                 let mut actual_state = initial;
                 let mut actual_bytes = Vec::new();
-                rans_encode_symbol(&mut actual_state, &mut actual_bytes, &model, 0, 1)
-                    .unwrap();
+                rans_encode_symbol(&mut actual_state, &mut actual_bytes, &model, 0, 1).unwrap();
                 assert_eq!(actual_state, expected_state, "freq={freq}, x={initial}");
                 assert_eq!(actual_bytes, expected_bytes, "freq={freq}, x={initial}");
             }

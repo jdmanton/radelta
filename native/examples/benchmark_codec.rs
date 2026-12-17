@@ -9,7 +9,10 @@ use std::{fs, time::Instant};
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = std::env::args().collect();
     if args.len() < 7 {
-        return Err("usage: benchmark_codec RAW X Y Z lossless|lossy REPEATS [BLOCK_DEPTH=4] [OUTPUT]".into());
+        return Err(
+            "usage: benchmark_codec RAW X Y Z lossless|lossy REPEATS [BLOCK_DEPTH=4] [OUTPUT]"
+                .into(),
+        );
     }
     let dims = Dims {
         x: args[2].parse()?,
