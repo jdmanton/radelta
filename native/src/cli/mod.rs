@@ -3,6 +3,7 @@
 mod args;
 mod benchmark;
 mod convert;
+mod info;
 pub(crate) mod layout;
 mod output;
 mod reporting;
@@ -33,6 +34,8 @@ fn dataset(layout: args::LayoutArgs, memory_mib: usize, force_stream: bool) -> D
 pub(super) fn run_command(command: args::Command) -> Result<(), String> {
     use args::Command::*;
     match command {
+        Info { input, json } => info::show(&input, json)
+            .map_err(|e| format!("cannot inspect '{}': {e}", input.display())),
         Encode(args) => {
             let (input, output) = args.paths.resolve("rdlt");
             prepare_conversion(&input, &output)?;

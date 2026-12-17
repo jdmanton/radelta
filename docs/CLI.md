@@ -8,6 +8,7 @@ The executable is named `radelta` (`radelta.exe` on Windows). It reads unsigned 
 radelta encode INPUT.tif [OUTPUT.rdlt] [options]
 radelta encode-lossy INPUT.tif [OUTPUT.rdlt] --offset-adu O (--gain-e-per-adu G | --gain-adu-per-e G) [options]
 radelta decode INPUT.rdlt [OUTPUT.tif] [--page-order TCZ] [--memory-mib N]
+radelta info INPUT.rdlt [--json]
 radelta benchmark INPUT.tif [--repeats N] [options]
 radelta benchmark-lossy INPUT.tif --offset-adu O (--gain-e-per-adu G | --gain-adu-per-e G) [--repeats N] [options]
 ```
@@ -77,6 +78,34 @@ radelta decode output.rdlt restored.tif --metadata-limit-mib 2048
 ```
 
 The setting applies to that invocation and is not saved in the file.
+
+## Inspect a file
+
+```bash
+radelta info stack.rdlt
+radelta info stack.rdlt --json
+```
+
+Inspection reads the file index, fixed headers and application metadata.
+It does not reconstruct pixels or verify model and pixel checksums. A successful
+inspection does not establish that a file is intact. Work scales with the number
+of stored volumes or chunks and the metadata size, including any embedded
+pyramids. The usual `--metadata-limit-mib` applies.
+
+The report is written to stdout even with `--quiet`. Errors go to stderr.
+`--json` emits one object with named X, Y, Z, C and T dimensions (lowercase
+keys), exact byte counts and numeric ratios. `units` counts independent
+volumes or streaming chunks. Block depth and scale bits are shown as
+`mixed` (JSON `null`) if they vary. Lossy calibration has offset in ADU,
+gain in electrons/ADU and noise step. JSON `calibration` is null for lossless
+or mixed calibration, with `mixed_calibration` true only for the latter.
+
+`uncompressed_bytes` counts main-image samples at the recorded bit depth.
+The native default is uint16. TIFF, ImageJ and canonical Radelta Python
+metadata can indicate uint8. `metadata_bytes` is the unpacked metadata size.
+Compression ratio divides the main-image bytes by the complete file size,
+including metadata and pyramids. Bits per pixel uses the same full file size
+and the number of main-image samples.
 
 ## Examples
 

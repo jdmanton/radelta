@@ -209,14 +209,19 @@ fn check_payload_header(
 
 /// Read exactly a record header plus its embedded pixel header. Positioned
 /// reads avoid cursor queries/seeks and do not prefetch any pixel payload.
-fn index_prefix<const N: usize>(file: &mut File, offset: u64) -> std::io::Result<[u8; N]> {
-    let mut bytes = [0u8; N];
+fn index_prefix<const N: usize>(
+    file: &mut File,
+    offset: u64,
+    size: usize,
+) -> std::io::Result<[u8; N]> {
+    let mut buf = [0u8; N];
+    let bytes = &mut buf[..size];
     #[cfg(unix)]
-    std::os::unix::fs::FileExt::read_exact_at(file, &mut bytes, offset)?;
+    std::os::unix::fs::FileExt::read_exact_at(file, bytes, offset)?;
     #[cfg(windows)]
     {
         let mut done = 0;
-        while done < N {
+        while done < size {
             match std::os::windows::fs::FileExt::seek_read(
                 file,
                 &mut bytes[done..],
@@ -232,12 +237,58 @@ fn index_prefix<const N: usize>(file: &mut File, offset: u64) -> std::io::Result
     #[cfg(not(any(unix, windows)))]
     {
         file.seek(SeekFrom::Start(offset))?;
-        file.read_exact(&mut bytes)?;
+        file.read_exact(bytes)?;
     }
-    Ok(bytes)
+    Ok(buf)
+}
+
+/// Header summary for the CLI. Settings that vary between units are absent.
+/// Calibration is [offset in ADU, gain in electrons/ADU, noise step].
+#[derive(Default)]
+pub struct Inspection {
+    pub magic: [u8; 4],
+    pub version: u16,
+    pub file_bytes: u64,
+    pub units: usize,
+    pub block_depth: Option<usize>,
+    pub scale_bits: Option<u8>,
+    pub calibration: Option<[f64; 3]>,
+}
+
+impl Inspection {
+    fn observe(&mut self, header: &[u8], len: u64) -> Result<(), String> {
+        let (depth, bits, camera) =
+            crate::codec::inspect_settings(header, len).map_err(|e| e.to_string())?;
+        if self.units == 0 {
+            self.block_depth = Some(depth);
+            self.scale_bits = Some(bits);
+            if header.starts_with(MAGIC_LOSSY) {
+                self.calibration = Some(camera);
+            }
+        } else {
+            self.block_depth = self.block_depth.filter(|&v| v == depth);
+            self.scale_bits = self.scale_bits.filter(|&v| v == bits);
+            self.calibration = self.calibration.filter(|&v| v == camera);
+        }
+        self.units += 1;
+        Ok(())
+    }
+}
+
+pub fn inspect_file(path: &std::path::Path) -> Result<(Inspection, Dims5, Vec<u8>), String> {
+    let mut summary = Inspection::default();
+    let handle = open_index(path.to_path_buf(), Some(&mut summary))?;
+    Ok((summary, handle.dims, handle.metadata))
 }
 
 pub(super) fn open_impl(path: PathBuf) -> std::result::Result<RadeltaFileHandle, String> {
+    open_index(path, None)
+}
+
+fn open_index(
+    path: PathBuf,
+    mut summary: Option<&mut Inspection>,
+) -> Result<RadeltaFileHandle, String> {
     let mut file = File::open(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     let len = file.metadata().map_err(|e| e.to_string())?.len();
     if len < 4 {
@@ -247,6 +298,22 @@ pub(super) fn open_impl(path: PathBuf) -> std::result::Result<RadeltaFileHandle,
     let (len, metadata) = crate::metadata::file_metadata(&mut file).map_err(|e| e.to_string())?;
     file.seek(SeekFrom::Start(0)).map_err(|e| e.to_string())?;
     let magic = read_exact_array::<4>(&mut file).map_err(|e| e.to_string())?;
+
+    let lossy_mode =
+        &magic == MAGIC_LOSSY || &magic == MAGIC_ND_LOSSY || &magic == STREAM_MAGIC_LOSSY;
+    // Ordinary opens need dimensions only. For inspection read through the
+    // block count but stop before models, checksums and pixel records.
+    let size = if summary.is_none() {
+        PAYLOAD_HEADER_BYTES as usize
+    } else if lossy_mode {
+        63
+    } else {
+        43
+    };
+    if let Some(info) = &mut summary {
+        info.magic = magic;
+        info.file_bytes = full_len;
+    }
 
     if &magic == MAGIC || &magic == MAGIC_LOSSY {
         let version = read_u16(&mut file).map_err(|e| e.to_string())?;
@@ -258,6 +325,9 @@ pub(super) fn open_impl(path: PathBuf) -> std::result::Result<RadeltaFileHandle,
         if version != expected {
             return Err(format!("unsupported Radelta version {version}"));
         }
+        if let Some(info) = &mut summary {
+            info.version = version;
+        }
         let _flags = read_u16(&mut file).map_err(|e| e.to_string())?;
         let d = dims5(
             read_u32(&mut file).map_err(|e| e.to_string())?,
@@ -267,6 +337,13 @@ pub(super) fn open_impl(path: PathBuf) -> std::result::Result<RadeltaFileHandle,
             1,
         )?;
         file.seek(SeekFrom::Start(0)).map_err(|e| e.to_string())?;
+        if let Some(info) = &mut summary {
+            if len < size as u64 {
+                return Err("truncated Radelta volume header".into());
+            }
+            let header = index_prefix::<63>(&mut file, 0, size).map_err(|e| e.to_string())?;
+            info.observe(&header[..size], len)?;
+        }
         let lossy = &magic == MAGIC_LOSSY;
         return Ok(RadeltaFileHandle {
             metadata,
@@ -291,6 +368,9 @@ pub(super) fn open_impl(path: PathBuf) -> std::result::Result<RadeltaFileHandle,
             return Err(format!(
                 "unsupported multidimensional Radelta version {version}"
             ));
+        }
+        if let Some(info) = &mut summary {
+            info.version = version;
         }
         let _flags = read_u16(&mut file).map_err(|e| e.to_string())?;
         let d = dims5(
@@ -318,7 +398,8 @@ pub(super) fn open_impl(path: PathBuf) -> std::result::Result<RadeltaFileHandle,
             .try_reserve_exact(nvol)
             .map_err(|_| "cannot allocate Radelta volume index")?;
         for _ in 0..nvol {
-            let prefix = index_prefix::<28>(&mut file, cursor).map_err(|e| e.to_string())?;
+            let prefix =
+                index_prefix::<71>(&mut file, cursor, 8 + size).map_err(|e| e.to_string())?;
             let mut rd = Reader::new(&prefix);
             let slen = rd.u64().map_err(|e| e.to_string())?;
             let off = cursor
@@ -335,6 +416,9 @@ pub(super) fn open_impl(path: PathBuf) -> std::result::Result<RadeltaFileHandle,
                 len: slen,
             };
             check_payload_header(&prefix[8..], slen, lossy, d.volume_dims())?;
+            if let Some(info) = &mut summary {
+                info.observe(&prefix[8..8 + size], slen)?;
+            }
             streams.push(seg);
             cursor = end;
         }
@@ -363,6 +447,9 @@ pub(super) fn open_impl(path: PathBuf) -> std::result::Result<RadeltaFileHandle,
         let version = read_u16(&mut file).map_err(|e| e.to_string())?;
         if version != STREAM_VERSION {
             return Err(format!("unsupported streaming Radelta version {version}"));
+        }
+        if let Some(info) = &mut summary {
+            info.version = version;
         }
         let _flags = read_u16(&mut file).map_err(|e| e.to_string())?;
         let d = dims5(
@@ -400,7 +487,8 @@ pub(super) fn open_impl(path: PathBuf) -> std::result::Result<RadeltaFileHandle,
             .try_reserve_exact(nchunks_usize)
             .map_err(|_| "cannot allocate Radelta chunk index")?;
         for index in 0..nchunks_usize {
-            let prefix = index_prefix::<44>(&mut file, cursor).map_err(|e| e.to_string())?;
+            let prefix =
+                index_prefix::<87>(&mut file, cursor, 24 + size).map_err(|e| e.to_string())?;
             let mut rd = Reader::new(&prefix);
             let t = rd.u32().map_err(|e| e.to_string())? as usize;
             let c = rd.u32().map_err(|e| e.to_string())? as usize;
@@ -437,6 +525,9 @@ pub(super) fn open_impl(path: PathBuf) -> std::result::Result<RadeltaFileHandle,
                     z: depth,
                 },
             )?;
+            if let Some(info) = &mut summary {
+                info.observe(&prefix[24..24 + size], plen)?;
+            }
             chunks.push(ChunkSegment {
                 t,
                 c,

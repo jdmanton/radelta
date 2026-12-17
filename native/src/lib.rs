@@ -53,6 +53,8 @@ pub use ffi::{
     radelta_set_metadata_limit, RADELTA_BUFFER_TOO_SMALL, RADELTA_CODEC_ERROR,
     RADELTA_INVALID_ARGUMENT, RADELTA_OK,
 };
+#[doc(hidden)]
+pub use file_api::{inspect_file, Inspection};
 pub use file_api::{
     RadeltaDecodeUnit, RadeltaFileHandle, RadeltaFileInfo, RadeltaStreamWriter,
     DEFAULT_FILE_CACHE_BYTES,

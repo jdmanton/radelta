@@ -109,6 +109,7 @@ On Linux, the HDF5 wheel needs glibc 2.34+ (Ubuntu 22.04 or later); the others n
 ```sh
 # Lossless
 radelta encode stack.tif stack.rdlt
+radelta info stack.rdlt
 radelta decode stack.rdlt restored.tif
 
 # Calibrated lossy (see "Lossless or lossy?" below)

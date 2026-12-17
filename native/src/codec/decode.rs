@@ -28,9 +28,39 @@ struct ParsedLosslessStream<'a> {
     blocks: Vec<BorrowedEncodedBlock<'a>>,
 }
 
-fn parse_lossless_stream(data: &[u8]) -> Result<ParsedLosslessStream<'_>> {
-    let (data, _) = metadata::split(data)?;
+struct FixedHeader {
+    dims: Dims,
+    block_depth: usize,
+    scale_bits: u8,
+    q_max: usize,
+    r_max: usize,
+    q_model_len: usize,
+    r_model_len: usize,
+    nblocks: usize,
+    calibration: [f64; 3],
+}
+
+// Stop before the probability models. The regular decoder consumes the same
+// fixed fields and subsequently verifies the model and block checksums.
+pub(crate) fn inspect_settings(data: &[u8], len: u64) -> Result<(usize, u8, [f64; 3])> {
     let mut rd = Reader::new(data);
+    let h = if data.starts_with(MAGIC_LOSSY) {
+        lossy_header(&mut rd)?
+    } else {
+        lossless_header(&mut rd)?
+    };
+    let minimum = rd.pos as u64
+        + h.q_model_len as u64
+        + h.r_model_len as u64
+        + 4
+        + h.nblocks as u64 * RAW_RECORD_BYTES as u64;
+    if len < minimum {
+        return Err(RadeltaError("truncated Radelta volume".into()));
+    }
+    Ok((h.block_depth, h.scale_bits, h.calibration))
+}
+
+fn lossless_header(rd: &mut Reader<'_>) -> Result<FixedHeader> {
     if rd.take(4)? != MAGIC {
         return Err(RadeltaError("not a RDL1 stream".into()));
     }
@@ -85,7 +115,33 @@ fn parse_lossless_stream(data: &[u8]) -> Result<ParsedLosslessStream<'_>> {
             "RDL1 block count {nblocks} does not match expected {expected_blocks}"
         )));
     }
+    Ok(FixedHeader {
+        dims,
+        block_depth,
+        scale_bits,
+        q_max,
+        r_max,
+        q_model_len,
+        r_model_len,
+        nblocks,
+        calibration: [0.0; 3],
+    })
+}
 
+fn parse_lossless_stream(data: &[u8]) -> Result<ParsedLosslessStream<'_>> {
+    let (data, _) = metadata::split(data)?;
+    let mut rd = Reader::new(data);
+    let FixedHeader {
+        dims,
+        block_depth,
+        scale_bits,
+        q_max,
+        r_max,
+        q_model_len,
+        r_model_len,
+        nblocks,
+        ..
+    } = lossless_header(&mut rd)?;
     let q_model_blob = rd.take(q_model_len)?;
     let r_model_blob = rd.take(r_model_len)?;
     check_header_crc(&mut rd, "RDL1")?;
@@ -281,9 +337,7 @@ struct ParsedLossyStream<'a> {
     reconstruction: [u16; MAX_Q_ALPHABET],
 }
 
-fn parse_lossy_stream(data: &[u8]) -> Result<ParsedLossyStream<'_>> {
-    let (data, _) = metadata::split(data)?;
-    let mut rd = Reader::new(data);
+fn lossy_header(rd: &mut Reader<'_>) -> Result<FixedHeader> {
     if rd.take(4)? != MAGIC_LOSSY {
         return Err(RadeltaError("not a lossy RDLQ stream".into()));
     }
@@ -341,6 +395,32 @@ fn parse_lossy_stream(data: &[u8]) -> Result<ParsedLossyStream<'_>> {
             "RDLQ block count {nblocks} does not match expected {expected_blocks}"
         )));
     }
+    Ok(FixedHeader {
+        dims,
+        block_depth,
+        scale_bits,
+        q_max,
+        r_max: 0,
+        q_model_len,
+        r_model_len: 0,
+        nblocks,
+        calibration: [offset_adu, gain_e_per_adu, noise_step],
+    })
+}
+
+fn parse_lossy_stream(data: &[u8]) -> Result<ParsedLossyStream<'_>> {
+    let (data, _) = metadata::split(data)?;
+    let mut rd = Reader::new(data);
+    let FixedHeader {
+        dims,
+        block_depth,
+        scale_bits,
+        q_max,
+        q_model_len,
+        nblocks,
+        calibration: [offset_adu, gain_e_per_adu, noise_step],
+        ..
+    } = lossy_header(&mut rd)?;
     let q_model_blob = rd.take(q_model_len)?;
     check_header_crc(&mut rd, "RDLQ")?;
     let q_alphabet = q_max + 1;

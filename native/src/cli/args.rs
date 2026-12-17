@@ -50,6 +50,14 @@ pub enum Command {
         after_help = "Example: radelta decode stack.rdlt -o restored.tif\nDefault output: stack.tif (or remove .rdlt from a .tif.rdlt/.tiff.rdlt name).\nExisting files require --force. Source page order and metadata are restored by default."
     )]
     Decode(DecodeArgs),
+    /// Inspect Radelta headers and metadata without decoding pixels
+    Info {
+        /// Radelta input file
+        input: PathBuf,
+        /// Write a single JSON object
+        #[arg(long)]
+        json: bool,
+    },
     /// Measure lossless codec performance in memory (no output file)
     Benchmark(BenchmarkArgs),
     /// Measure calibrated lossy performance and reconstruction errors

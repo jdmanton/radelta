@@ -25,6 +25,7 @@ pub use decode::{decompress_u16, decompress_u16_into, inspect_dims};
 
 pub(crate) use decode::{
     alloc_zeroed_u16, decompress_u16_expecting, inspect_lossless_dims, inspect_lossy_dims,
+    inspect_settings,
 };
 
 #[cfg(test)]

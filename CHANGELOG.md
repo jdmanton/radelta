@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add `radelta info INPUT.rdlt [--json]` to inspect image and compression
+  settings without decoding pixel blocks.
+
 - Use the mean predictor for all streams. Remove the context option from the
   CLI, Rust, C, Python, HDF5 and Zarr interfaces. Rebuild native callers.
 - Start the fixed-Mean bitstream, HDF5 parameters and Zarr codec configuration

@@ -43,6 +43,7 @@ fn help_version_and_argument_errors_are_distinct_from_io_failures() {
         "encode",
         "encode-lossy",
         "decode",
+        "info",
         "benchmark",
         "benchmark-lossy",
     ] {
@@ -167,6 +168,10 @@ fn conversion_defaults_options_and_overwrite_control_preserve_pixels() {
         "--stream",
     ]));
     assert!(encoded.is_file());
+    let json = success(run(&["info", encoded.to_str().unwrap(), "--json"]));
+    assert!(json.contains(r#""format":"RDS3""#));
+    assert!(json.contains(r#""pixel_type":"uint8""#));
+    assert!(json.contains(r#""uncompressed_bytes":105,"#));
     assert!(text.contains("requested with --stream"));
     assert!(text.contains("1 MiB"));
     let benchmark = Command::new(env!("CARGO_BIN_EXE_radelta"))
@@ -236,6 +241,9 @@ fn conversion_defaults_options_and_overwrite_control_preserve_pixels() {
             args.push("--stream");
         }
         success(run(&args));
+        let info = success(run(&["info", "--json", output.to_str().unwrap()]));
+        assert!(info.contains(r#""compression":"lossy""#));
+        assert!(info.contains(r#""offset_adu":-1,"gain_e_per_adu":0.5,"noise_step":2"#));
     }
     let quiet_error = run(&["decode", "missing.rdlt", "--quiet"]);
     assert_eq!(quiet_error.status.code(), Some(1));
@@ -246,6 +254,34 @@ fn conversion_defaults_options_and_overwrite_control_preserve_pixels() {
         .to_string_lossy()
         .starts_with(".radelta-")));
     fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn info_reads_headers_without_verifying_pixels() {
+    let one = "tests/fixtures/rdl1_reference_v1.rdlt";
+    let many = "tests/fixtures/rdm2_reference_v1.rdlt";
+    let text = success(run(&["info", one]));
+    assert!(text.contains("RDL1"));
+    assert!(text.contains("7 × 5 × 3 × 1 × 1"));
+    let json = success(run(&["info", "--quiet", "--json", many]));
+    assert_eq!(json.lines().count(), 1);
+    assert!(json.contains(r#""format":"RDM2","version":1"#));
+    assert!(json.contains(r#""units":4,"block_depth":2,"scale_bits":10"#));
+    assert!(json.contains(r#""uncompressed_bytes":480,"#));
+    assert!(json.contains(r#""calibration":null"#));
+
+    let path = std::env::temp_dir().join(format!("info-{}.rdlt", std::process::id()));
+    let input = path.to_str().unwrap();
+    let mut bytes = fs::read(one).unwrap();
+    *bytes.last_mut().unwrap() ^= 1;
+    fs::write(&path, &bytes).unwrap();
+    success(run(&["info", input]));
+    fs::write(&path, &bytes[..20]).unwrap();
+    let result = run(&["info", input, "--json"]);
+    assert_eq!(result.status.code(), Some(1));
+    assert!(result.stdout.is_empty());
+    assert!(!result.stderr.is_empty());
+    fs::remove_file(path).unwrap();
 }
 
 fn check_filename(input: &std::ffi::OsStr, label: &str) {

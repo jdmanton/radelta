@@ -13,6 +13,7 @@ mod reader;
 mod writer;
 
 pub use cache::DEFAULT_FILE_CACHE_BYTES;
+pub use index::{inspect_file, Inspection};
 pub use writer::RadeltaStreamWriter;
 
 use crate::Dims5;

@@ -405,7 +405,23 @@ impl TiffMetadata {
             .map(Vec::as_slice)
             .unwrap_or(&[])
     }
-    fn bits(&self) -> Result<u16, String> {
+    pub(crate) fn kind(&self) -> &'static str {
+        if self.imagej_description() {
+            return "ImageJ TIFF";
+        }
+        for tag in self.tags[0].iter().filter(|t| t.id == 270) {
+            if let Ok(xml) = std::str::from_utf8(&tag.bytes) {
+                if let Ok(doc) = roxmltree::Document::parse(xml.trim_end_matches('\0')) {
+                    if doc.root_element().tag_name().name() == "OME" {
+                        return "OME-TIFF";
+                    }
+                }
+            }
+        }
+        "TIFF"
+    }
+
+    pub(crate) fn bits(&self) -> Result<u16, String> {
         let first = sample_depth(self.page_tags(0))?;
         if self.tags.iter().any(|tags| sample_depth(tags) != Ok(first)) {
             return Err("mixed TIFF sample depths in one dense dataset are unsupported".into());
