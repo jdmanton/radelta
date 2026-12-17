@@ -44,6 +44,7 @@ fn help_version_and_argument_errors_are_distinct_from_io_failures() {
         "encode-lossy",
         "decode",
         "info",
+        "verify",
         "benchmark",
         "benchmark-lossy",
     ] {

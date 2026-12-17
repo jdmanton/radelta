@@ -60,6 +60,12 @@ fn indexed_containers_read_random_planes_and_reject_incomplete_records() {
             let path = root.join(format!("{kind}-{lossy}.rdlt"));
             fs::write(&path, &bytes).unwrap();
             let file = RadeltaFileHandle::open(&path).unwrap();
+            for decode in [false, true] {
+                let result = verify_file(&path, decode).unwrap();
+                assert_eq!(result.dims, dims);
+                assert_eq!(result.info.units, if kind == "nd" { 4 } else { 12 });
+                assert_eq!(result.blocks, if kind == "nd" { 8 } else { 12 });
+            }
             for t in [1, 0] {
                 for c in [1, 0] {
                     for z in [6, 0, 3, 2, 5, 1, 4] {
@@ -85,6 +91,12 @@ fn indexed_containers_read_random_planes_and_reject_incomplete_records() {
             }
             file.set_cache_limit(1024 * 1024).unwrap();
             drop(file);
+            let mut damaged = bytes.clone();
+            *damaged.last_mut().unwrap() ^= 1;
+            fs::write(&path, damaged).unwrap();
+            for decode in [false, true] {
+                assert!(verify_file(&path, decode).is_err());
+            }
             let mut trailing = bytes.clone();
             trailing.push(0);
             fs::write(&path, trailing).unwrap();

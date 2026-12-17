@@ -147,6 +147,14 @@ fn pyramids_keep_nested_pixels_metadata_and_follow_their_parent_when_reordered()
             assert!(radelta_native::read_file_metadata(&encoded)
                 .unwrap()
                 .starts_with(b"RDTIFF02"));
+            let check = Command::new(env!("CARGO_BIN_EXE_radelta"))
+                .args(["verify", "--json", "--decode"])
+                .arg(&encoded)
+                .output()
+                .unwrap();
+            assert!(check.status.success());
+            let json = String::from_utf8(check.stdout).unwrap();
+            assert!(json.contains(r#""pyramid_blocks":12,"#));
             for reorder in [false, true] {
                 let mut cmd = Command::new(env!("CARGO_BIN_EXE_radelta"));
                 cmd.arg("--force");
@@ -183,8 +191,27 @@ fn pyramids_keep_nested_pixels_metadata_and_follow_their_parent_when_reordered()
     }
     // Valid outer metadata framing must not hide malformed pyramid records.
     let mut metadata = radelta_native::read_file_metadata(&encoded).unwrap();
+    // Corrupt a nested image while recomputing the enclosing metadata CRC.
+    let mut bad = metadata.clone();
+    let leaf = bad.windows(4).rposition(|w| w == b"RDL1").unwrap();
+    bad[leaf + 30] ^= 1;
+    radelta_native::set_file_metadata(&encoded, &bad).unwrap();
+    let check = Command::new(env!("CARGO_BIN_EXE_radelta"))
+        .arg("verify")
+        .arg(&encoded)
+        .output()
+        .unwrap();
+    assert_eq!(check.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&check.stderr).contains("checksum"));
+
     *metadata.last_mut().unwrap() = 255;
     radelta_native::set_file_metadata(&encoded, &metadata).unwrap();
+    let check = Command::new(env!("CARGO_BIN_EXE_radelta"))
+        .arg("verify")
+        .arg(&encoded)
+        .output()
+        .unwrap();
+    assert_eq!(check.status.code(), Some(1));
     fs::write(&output, b"keep existing TIFF").unwrap();
     let result = Command::new(env!("CARGO_BIN_EXE_radelta"))
         .arg("--force")

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add `radelta verify` for structural and checksum checks, with optional
+  full pixel decoding, JSON reporting and quiet operation.
+
 - Add `radelta info INPUT.rdlt [--json]` to inspect image and compression
   settings without decoding pixel blocks.
 

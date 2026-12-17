@@ -566,6 +566,42 @@ fn decode_lossy_stream_into(stream: &ParsedLossyStream<'_>, out: &mut [u16]) -> 
     Ok(stream.dims)
 }
 
+/// Verify an independently stored volume against its enclosing dimensions.
+/// The full decoder checks each CRC itself, so neither mode hashes blocks twice.
+#[doc(hidden)]
+pub fn verify_volume(data: &[u8], expected: Dims, decode: bool) -> Result<usize> {
+    fn checksums(blocks: &[BorrowedEncodedBlock<'_>]) -> Result<()> {
+        blocks.par_iter().enumerate().try_for_each(|(i, block)| {
+            block
+                .verify()
+                .map_err(|e| RadeltaError(format!("block {i}: {e}")))
+        })
+    }
+
+    if inspect_dims(data)? != expected {
+        return Err(RadeltaError("unexpected volume dimensions".into()));
+    }
+    if data.starts_with(MAGIC_LOSSY) {
+        let stream = parse_lossy_stream(data)?;
+        if decode {
+            let mut pixels = alloc_zeroed_u16(expected.voxels()?)?;
+            decode_lossy_stream_into(&stream, &mut pixels)?;
+        } else {
+            checksums(&stream.blocks)?;
+        }
+        Ok(stream.blocks.len())
+    } else {
+        let stream = parse_lossless_stream(data)?;
+        if decode {
+            let mut pixels = alloc_zeroed_u16(expected.voxels()?)?;
+            decode_lossless_stream_into(&stream, &mut pixels)?;
+        } else {
+            checksums(&stream.blocks)?;
+        }
+        Ok(stream.blocks.len())
+    }
+}
+
 /// Allocate a zeroed decode buffer, returning an error rather than aborting
 /// the process when a (possibly corrupted) header requests an impossible size.
 ///

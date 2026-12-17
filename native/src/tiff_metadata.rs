@@ -439,6 +439,15 @@ impl TiffMetadata {
                     .any(|line| line.trim_start().starts_with("ImageJ="))
         })
     }
+    pub(crate) fn verify_pyramids(&self, decode: bool) -> Result<u64, String> {
+        self.bits()?;
+        let mut blocks = 0;
+        for image in self.pyramids.iter().flatten() {
+            blocks += image.verify(decode)?;
+        }
+        Ok(blocks)
+    }
+
     fn pyramid_bytes(&self) -> Result<u64, String> {
         let mut size = 0u64;
         for image in self.pyramids.iter().flatten() {

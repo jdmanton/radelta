@@ -9,6 +9,7 @@ radelta encode INPUT.tif [OUTPUT.rdlt] [options]
 radelta encode-lossy INPUT.tif [OUTPUT.rdlt] --offset-adu O (--gain-e-per-adu G | --gain-adu-per-e G) [options]
 radelta decode INPUT.rdlt [OUTPUT.tif] [--page-order TCZ] [--memory-mib N]
 radelta info INPUT.rdlt [--json]
+radelta verify INPUT.rdlt [--decode] [--json] [--quiet]
 radelta benchmark INPUT.tif [--repeats N] [options]
 radelta benchmark-lossy INPUT.tif --offset-adu O (--gain-e-per-adu G | --gain-adu-per-e G) [--repeats N] [options]
 ```
@@ -78,6 +79,40 @@ radelta decode output.rdlt restored.tif --metadata-limit-mib 2048
 ```
 
 The setting applies to that invocation and is not saved in the file.
+
+## Verify a file
+
+```bash
+radelta verify stack.rdlt
+radelta verify stack.rdlt --decode
+radelta verify stack.rdlt --json
+radelta verify stack.rdlt --quiet
+```
+
+Both modes open the input read-only and produce no image. The default checks
+the container layout, embedded dimensions, probability models, record lengths,
+header and block CRCs, and metadata framing and checksum. It also checks
+nested pyramid images in the native TIFF metadata. Other metadata is treated
+as opaque bytes. This mode skips entropy decoding.
+
+`--decode` also reconstructs every pixel and discards each decoded volume or
+chunk before proceeding. This catches decoding failures even when CRCs match.
+Neither mode compares pixels with the original acquisition. Outer container
+fields are checked structurally and have no independent CRC.
+
+Memory includes the index, metadata and one encoded unit with its models.
+Full decoding also needs a uint16 buffer for one unit. A unit is a Z chunk
+for streaming files or a complete XYZ volume otherwise. For a single-volume
+file this can be the entire image. The global metadata limit applies.
+
+Exit status is 0 on success, 1 for a read or verification error and 2 for
+invalid arguments. Errors go to stderr. `--quiet` suppresses the summary.
+`--json` takes precedence over quiet and prints one object. A verification
+failure prints `{"ok":false}`. Success includes the mode, format, main-image
+volume and stored unit counts, total verified blocks (including pyramid
+blocks), separate pyramid block count, metadata presence, file size in bytes,
+elapsed seconds and throughput in decimal GB/s based on the stored file size.
+Coordinates in diagnostics are zero-based.
 
 ## Inspect a file
 

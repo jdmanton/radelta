@@ -260,6 +260,23 @@ impl Image {
             children,
         })
     }
+    pub(super) fn verify(&self, decode: bool) -> Result<u64, String> {
+        if !self.pixels.starts_with(b"RDL1") {
+            return Err("expected a lossless TIFF pyramid stream".into());
+        }
+        let dims = radelta_native::Dims {
+            x: self.x,
+            y: self.y,
+            z: 1,
+        };
+        let mut count = radelta_native::verify_volume(&self.pixels, dims, decode)
+            .map_err(|e| format!("TIFF pyramid: {e}"))? as u64;
+        for child in &self.children {
+            count += child.verify(decode)?;
+        }
+        Ok(count)
+    }
+
     pub(super) fn raw_bytes(&self) -> Result<u64, String> {
         let mut size = (self.x as u64)
             .checked_mul(self.y as u64)

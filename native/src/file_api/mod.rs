@@ -14,6 +14,7 @@ mod writer;
 
 pub use cache::DEFAULT_FILE_CACHE_BYTES;
 pub use index::{inspect_file, Inspection};
+pub use reader::{verify_file, Verification};
 pub use writer::RadeltaStreamWriter;
 
 use crate::Dims5;

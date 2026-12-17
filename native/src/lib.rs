@@ -21,6 +21,8 @@ mod container;
 mod format;
 mod types;
 
+#[doc(hidden)]
+pub use codec::verify_volume;
 pub use codec::{
     compress_lossy_u16, compress_lossy_u16_with_stats, compress_u16, compress_u16_with_stats,
     decompress_u16, decompress_u16_into, inspect_dims,
@@ -54,7 +56,7 @@ pub use ffi::{
     RADELTA_INVALID_ARGUMENT, RADELTA_OK,
 };
 #[doc(hidden)]
-pub use file_api::{inspect_file, Inspection};
+pub use file_api::{inspect_file, verify_file, Inspection, Verification};
 pub use file_api::{
     RadeltaDecodeUnit, RadeltaFileHandle, RadeltaFileInfo, RadeltaStreamWriter,
     DEFAULT_FILE_CACHE_BYTES,

@@ -21,7 +21,7 @@ pub use encode::{
     compress_lossy_u16, compress_lossy_u16_with_stats, compress_u16, compress_u16_with_stats,
 };
 
-pub use decode::{decompress_u16, decompress_u16_into, inspect_dims};
+pub use decode::{decompress_u16, decompress_u16_into, inspect_dims, verify_volume};
 
 pub(crate) use decode::{
     alloc_zeroed_u16, decompress_u16_expecting, inspect_lossless_dims, inspect_lossy_dims,

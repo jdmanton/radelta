@@ -285,7 +285,7 @@ pub(super) fn open_impl(path: PathBuf) -> std::result::Result<RadeltaFileHandle,
     open_index(path, None)
 }
 
-fn open_index(
+pub(super) fn open_index(
     path: PathBuf,
     mut summary: Option<&mut Inspection>,
 ) -> Result<RadeltaFileHandle, String> {

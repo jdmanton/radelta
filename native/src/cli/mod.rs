@@ -10,6 +10,7 @@ mod reporting;
 mod streaming;
 pub(crate) mod tiff_input;
 mod tiff_structure;
+mod verify;
 
 pub use args::Cli;
 
@@ -34,6 +35,12 @@ fn dataset(layout: args::LayoutArgs, memory_mib: usize, force_stream: bool) -> D
 pub(super) fn run_command(command: args::Command) -> Result<(), String> {
     use args::Command::*;
     match command {
+        Verify {
+            input,
+            decode,
+            json,
+        } => verify::run(&input, decode, json)
+            .map_err(|e| format!("cannot verify '{}': {e}", input.display())),
         Info { input, json } => info::show(&input, json)
             .map_err(|e| format!("cannot inspect '{}': {e}", input.display())),
         Encode(args) => {

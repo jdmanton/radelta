@@ -58,6 +58,17 @@ pub enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Check all Radelta records and checksums without writing an image
+    Verify {
+        /// Radelta input file
+        input: PathBuf,
+        /// Also reconstruct every pixel and discard the decoded data
+        #[arg(long)]
+        decode: bool,
+        /// Write a single JSON result, including on verification failure
+        #[arg(long)]
+        json: bool,
+    },
     /// Measure lossless codec performance in memory (no output file)
     Benchmark(BenchmarkArgs),
     /// Measure calibrated lossy performance and reconstruction errors

@@ -324,19 +324,21 @@ impl RadeltaFileHandle {
         Ok((unit, pixels))
     }
 
-    fn decode_pixels(&self, unit: DecodeUnit) -> std::result::Result<Vec<u16>, String> {
-        let payload = {
-            let mut backing = self
-                .backing
-                .lock()
-                .map_err(|_| "Radelta file handle mutex is poisoned")?;
-            let file = match &mut *backing {
-                FileBacking::Single { file, .. }
-                | FileBacking::Nd { file, .. }
-                | FileBacking::Stream { file, .. } => file,
-            };
-            read_payload(file, unit.segment)?
+    fn payload(&self, unit: DecodeUnit) -> Result<Vec<u8>, String> {
+        let mut backing = self
+            .backing
+            .lock()
+            .map_err(|_| "Radelta file handle mutex is poisoned")?;
+        let file = match &mut *backing {
+            FileBacking::Single { file, .. }
+            | FileBacking::Nd { file, .. }
+            | FileBacking::Stream { file, .. } => file,
         };
+        read_payload(file, unit.segment)
+    }
+
+    fn decode_pixels(&self, unit: DecodeUnit) -> std::result::Result<Vec<u16>, String> {
+        let payload = self.payload(unit)?;
         decompress_u16_expecting(
             &payload,
             Dims {
@@ -347,6 +349,46 @@ impl RadeltaFileHandle {
         )
         .map_err(|e| format!("{}: {e}", unit.context))
     }
+}
+
+/// Results for the main image. Application metadata is interpreted by the CLI.
+pub struct Verification {
+    pub info: super::Inspection,
+    pub dims: crate::Dims5,
+    pub metadata: Vec<u8>,
+    pub blocks: u64,
+}
+
+/// Walk the index in storage order without retaining decoded units in the cache.
+pub fn verify_file(path: &std::path::Path, decode: bool) -> Result<Verification, String> {
+    let mut info = super::Inspection::default();
+    let file = super::index::open_index(path.to_path_buf(), Some(&mut info))?;
+    let dims = file.dims;
+    let mut blocks = 0u64;
+    for t in 0..dims.t {
+        for c in 0..dims.c {
+            let mut z = 0;
+            while z < dims.z {
+                let unit = file.unit_at(t, c, z)?;
+                let location = |e: String| format!("{} at T={t}, C={c}, Z={z}: {e}", unit.context);
+                let payload = file.payload(unit).map_err(location)?;
+                let expected = Dims {
+                    x: dims.x,
+                    y: dims.y,
+                    z: unit.depth,
+                };
+                blocks += crate::verify_volume(&payload, expected, decode)
+                    .map_err(|e| location(e.to_string()))? as u64;
+                z += unit.depth;
+            }
+        }
+    }
+    Ok(Verification {
+        info,
+        dims,
+        metadata: file.metadata,
+        blocks,
+    })
 }
 
 #[cfg(test)]
