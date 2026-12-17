@@ -13,7 +13,7 @@
 #define OPTIONS_COUNT 10
 #define LOCAL_COUNT 16
 #define BYTE_LOCAL_COUNT 17
-#define PARAM_VERSION 2
+#define PARAM_VERSION 1
 
 /* Fiji/JHDF5 embeds its own HDF5 library, so the embedded build makes no HDF5
  * API calls: it uses the shared system C runtime and ships no second HDF5
@@ -73,7 +73,7 @@ static htri_t can_apply(hid_t dcpl, hid_t type, hid_t space) {
 }
 
 static herr_t set_local(hid_t dcpl, hid_t type, hid_t space) {
-    unsigned p[BYTE_LOCAL_COUNT] = {2, 0, 4, 10};
+    unsigned p[BYTE_LOCAL_COUNT] = {PARAM_VERSION, 0, 4, 10};
     unsigned flags = 0;
     size_t count = BYTE_LOCAL_COUNT;
     hsize_t chunks[5];
@@ -84,7 +84,7 @@ static herr_t set_local(hid_t dcpl, hid_t type, hid_t space) {
             &count, p, 0, NULL, NULL) < 0 ||
         (count != 0 && count != OPTIONS_COUNT && count != LOCAL_COUNT && count != BYTE_LOCAL_COUNT)) return -1;
     if (count == 0) {
-        const unsigned defaults[OPTIONS_COUNT] = {2, 0, 4, 10};
+        const unsigned defaults[OPTIONS_COUNT] = {PARAM_VERSION, 0, 4, 10};
         memcpy(p, defaults, sizeof(defaults));
     }
     if (!valid_options(p)) return -1;

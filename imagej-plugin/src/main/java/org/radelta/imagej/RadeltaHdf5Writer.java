@@ -32,7 +32,7 @@ final class RadeltaHdf5Writer {
     static final String EMBEDDED_SUFFIX = ", embedded)";
     private static final long TARGET_CHUNK_BYTES = 8L << 20;
     private static final long MAX_CHUNK_BYTES = (1L << 32) - 1;
-    private static final int PARAMETER_VERSION = 2;
+    private static final int PARAMETER_VERSION = 1;
     private static final int DEFAULT_BLOCK_DEPTH = 4;
     private static final int DEFAULT_SCALE_BITS = 10;
 

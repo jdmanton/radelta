@@ -64,7 +64,7 @@ def filter_options(*, lossy=False, offset_adu=0.0, gain_e_per_adu=1.0,
     if not all(math.isfinite(v) for v in values) or values[1] <= 0 or values[2] <= 0:
         raise ValueError("Calibration must be finite; gain and noise_step must be positive")
     words = tuple(w for v in values for w in struct.unpack("<II", struct.pack("<d", v)))
-    return (2, int(bool(lossy)), block_depth, scale_bits, *words)
+    return (1, int(bool(lossy)), block_depth, scale_bits, *words)
 
 
 def default_chunks(shape, target_mib=8):

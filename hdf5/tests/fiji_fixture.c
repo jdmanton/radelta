@@ -51,7 +51,7 @@ static void explicit_parameters(unsigned *p, int rank, const hsize_t *chunks, in
  * chunk cache, HDF5 filters each chunk during H5Dwrite, so it reports this. */
 static void check_incomplete_parameters_fail(hid_t file) {
     const hsize_t shape[2] = {13, 17}, chunks[2] = {7, 9};
-    unsigned options[OPTIONS_COUNT] = {2, 0, 4, 10};
+    unsigned options[OPTIONS_COUNT] = {1, 0, 4, 10};
     uint16_t input[13*17] = {0};
     hid_t space = H5Screate_simple(2, shape, NULL);
     hid_t dcpl = H5Pcreate(H5P_DATASET_CREATE), dapl = H5Pcreate(H5P_DATASET_ACCESS), ds;
@@ -92,7 +92,7 @@ static void write_fixture(const char *path, int embedded) {
     for (k = 0; k < sizeof(ranks)/sizeof(ranks[0]); ++k) {
         int rank = ranks[k], big = (k == 1 || k == 3 || k == 5), lossy = k >= 4;
         size_t i, n = 1;
-        unsigned options[LOCAL_COUNT] = {2, (unsigned)lossy, 4, 10};
+        unsigned options[LOCAL_COUNT] = {1, (unsigned)lossy, 4, 10};
         double values[3] = {100.0, 0.46, 2.0};
         uint16_t *input, *reference;
         hid_t space, dcpl, ds, expected, attr_space, attr;

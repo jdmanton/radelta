@@ -22,14 +22,14 @@ class RadeltaCodec(ArrayBytesCodec):
         object.__setattr__(self, "options", validate_options(options))
 
     def to_dict(self):
-        return {"name": CODEC_ID, "configuration": {"version": 2, "axes": self.axes, **self.options}}
+        return {"name": CODEC_ID, "configuration": {"version": 1, "axes": self.axes, **self.options}}
 
     @classmethod
     def from_dict(cls, data):
         if data.get("name") != CODEC_ID:
             raise ValueError("Not a Radelta codec configuration")
         config = dict(data.get("configuration", {}))
-        if config.pop("version", None) != 2:
+        if config.pop("version", None) != 1:
             raise ValueError("Unsupported Radelta Zarr codec configuration version")
         return cls(**config)
 
@@ -55,8 +55,8 @@ class RadeltaNumcodec(Codec):
     """Zarr v2 compressor: full chunk shape, axes, dtype and order are explicit."""
     codec_id = CODEC_ID
 
-    def __init__(self, chunk_shape, axes="zyx", dtype="<u2", order="C", version=2, **options):
-        if version != 2:
+    def __init__(self, chunk_shape, axes="zyx", dtype="<u2", order="C", version=1, **options):
+        if version != 1:
             raise ValueError("Unsupported Radelta Zarr codec configuration version")
         self.chunk_shape = validate_shape(chunk_shape)
         self.axes = validate_axes(axes, len(self.chunk_shape))
@@ -66,7 +66,7 @@ class RadeltaNumcodec(Codec):
         self.order, self.options = order, validate_options(options)
 
     def get_config(self):
-        return {"id": CODEC_ID, "version": 2, "chunk_shape": list(self.chunk_shape),
+        return {"id": CODEC_ID, "version": 1, "chunk_shape": list(self.chunk_shape),
                 "axes": self.axes, "dtype": self.dtype, "order": self.order, **self.options}
 
     def encode(self, buf):

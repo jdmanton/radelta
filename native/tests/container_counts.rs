@@ -32,7 +32,7 @@ fn tiny_containers_cannot_request_large_indexes_or_abort_c_callers() {
         let stream = magic[2] == b'S';
         // RQS3 has S at offset 2 as well. The product fits u64 but not an index allocation.
         let mut bytes = magic.to_vec();
-        bytes.extend_from_slice(&[2, 0, 0, 0]);
+        bytes.extend_from_slice(&[1, 0, 0, 0]);
         let n = if stream { u32::MAX } else { 1 << 28 };
         let dims = if stream {
             [1, 1, n, n, 1]

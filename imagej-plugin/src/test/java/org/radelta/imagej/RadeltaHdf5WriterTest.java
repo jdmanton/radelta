@@ -46,7 +46,7 @@ public class RadeltaHdf5WriterTest {
         RadeltaHdf5Writer.Settings lossy = RadeltaHdf5Writer.Settings.lossy(100.0, 0.46, 2.0);
         int[] p = RadeltaHdf5Writer.filterParameters(lossy, new long[] {2, 1, 3, 7, 9});
         assertEquals(16, p.length);
-        assertArrayEquals(new int[] {2, 1, 4, 10}, java.util.Arrays.copyOf(p, 4));
+        assertArrayEquals(new int[] {1, 1, 4, 10}, java.util.Arrays.copyOf(p, 4));
         long noise = (p[8] & 0xffffffffL) | ((long) p[9] << 32);
         assertEquals(2.0, Double.longBitsToDouble(noise), 0.0);
         long gain = (p[6] & 0xffffffffL) | ((long) p[7] << 32);

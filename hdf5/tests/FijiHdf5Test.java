@@ -367,7 +367,7 @@ public final class FijiHdf5Test {
         long[] chunks = expectedChunks(k);
         int rank = chunks.length;
         int[] want = new int[16];
-        want[0] = 2; want[1] = k.lossy ? 1 : 0; want[2] = 4; want[3] = 10;
+        want[0] = 1; want[1] = k.lossy ? 1 : 0; want[2] = 4; want[3] = 10;
         double[] values = {k.lossy ? OFFSET : 0.0, k.lossy ? GAIN : 1.0, k.lossy ? NOISE : 2.0};
         for (int i = 0; i < 3; ++i) {
             long bits = Double.doubleToRawLongBits(values[i]);

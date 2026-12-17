@@ -131,7 +131,7 @@ and both model lengths are zero. This includes the model overhead when deciding
 whether compression saves space. File, container and metadata framing still
 occupy space beyond the pixel payload.
 
-Format version `2` supports both raw and compressed blocks in the same stream.
+Format version `1` supports both raw and compressed blocks in the same stream.
 Compressed records have the layout above. A raw record uses the following layout:
 
 | Field | Type |
@@ -191,7 +191,7 @@ with the result clamped to `uint16`.
 
 The RDLQ header stores the XYZ dimensions, block/coder parameters, camera offset, gain, noise step, q model, and block count, followed by a header CRC-32. Each block contains its Z position/depth, four q rANS states, and q byte stack, followed by a block CRC-32. Both checksums follow the RDL1 rules above.
 
-RDLQ version `2` also supports raw records. These store the already quantized
+RDLQ version `1` also supports raw records. These store the already quantized
 `q` values as one byte per pixel, retaining exactly the same calibrated lossy
 reconstruction. Their layout is starting Z, depth, `0xffffffff`, raw byte
 length (`X * Y * depth`), raw q bytes, and CRC-32. Compressed records occupy
@@ -274,10 +274,11 @@ are omitted.
 
 Model bounds, index uniqueness, positive frequencies, and row totals are
 validated when reading the model. All six container types use format version
-`2`. Version 2 removes the context selector at byte offset 30 from both RDL1
-and RDLQ. The reserved byte now occupies offset 30. The q-model length in
-RDL1 and the camera offset in RDLQ start at offset 31. Multidimensional and
-streaming containers embed version 2 volumes. Readers reject version 1 files.
+`1`. The predictor is fixed to Mean. In RDL1 and RDLQ the reserved byte
+occupies offset 30. The RDL1 q-model length and RDLQ camera offset both
+start at offset 31. Multidimensional and
+streaming containers embed version 1 volumes. Earlier pre-release files with
+a context selector also used version 1 and are incompatible.
 
 ## Opaque metadata (all containers)
 

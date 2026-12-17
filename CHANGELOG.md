@@ -4,9 +4,10 @@
 
 - Use the mean predictor for all streams. Remove the context option from the
   CLI, Rust, C, Python, HDF5 and Zarr interfaces. Rebuild native callers.
-- Advance all Radelta file formats to version 2. Each RDL1 and RDLQ header
-  loses one byte. Regenerate version 1 files from the original pixel data.
-- Update HDF5 filter parameters and Zarr codec configuration to schema 2.
+- Start the fixed-Mean bitstream, HDF5 parameters and Zarr codec configuration
+  at version 1. Earlier pre-release layouts (including those numbered 1) are
+  incompatible. Use the matching old reader to export existing data before
+  upgrading, or re-encode from the original pixels.
 
 ## 0.9.4
 

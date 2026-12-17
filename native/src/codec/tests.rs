@@ -14,7 +14,7 @@ use crate::types::{Dims, LossyOptions, Options, MAX_SCALE_BITS, MIN_SCALE_BITS};
 use crate::*;
 
 #[test]
-fn compressed_streams_use_version_two() {
+fn compressed_streams_use_version_one() {
     let dims = Dims {
         x: 128,
         y: 64,
@@ -25,7 +25,7 @@ fn compressed_streams_use_version_two() {
         compress_u16(&input, dims, Options::default()).unwrap(),
         compress_lossy_u16(&input, dims, LossyOptions::default()).unwrap(),
     ] {
-        assert_eq!(u16::from_le_bytes([encoded[4], encoded[5]]), 2);
+        assert_eq!(u16::from_le_bytes([encoded[4], encoded[5]]), 1);
         assert_eq!(decompress_u16(&encoded).unwrap().0, input);
     }
 }
@@ -59,7 +59,7 @@ fn raw_records_reject_damage_invalid_lengths_and_missing_models() {
             .0
             .contains("probability model"));
         // Version 2 is not part of the format. Reject it explicitly.
-        encoded[4..6].copy_from_slice(&1u16.to_le_bytes());
+        encoded[4..6].copy_from_slice(&2u16.to_le_bytes());
         let crc = header_crc(&encoded, start - 4);
         encoded[start - 4..start].copy_from_slice(&crc.to_le_bytes());
         assert!(decompress_u16(&encoded)
@@ -189,8 +189,8 @@ fn lossy_packed_decoder_roundtrips_all_scales() {
 }
 
 #[test]
-fn golden_rdl1_v2_decodes() {
-    let encoded = include_bytes!("../../tests/fixtures/rdl1_reference_v2.rdlt");
+fn golden_rdl1_v1_decodes() {
+    let encoded = include_bytes!("../../tests/fixtures/rdl1_reference_v1.rdlt");
     let (expected, dims) = golden_rdl1_expected();
     let (decoded, decoded_dims) = decompress_u16(encoded).unwrap();
     assert_eq!(decoded_dims, dims);
@@ -269,7 +269,7 @@ fn single_volume_headers_roundtrip() {
     let lossless = compress_u16(&input, dims, Options::default()).unwrap();
     let lossy = compress_lossy_u16(&input, dims, LossyOptions::default()).unwrap();
     for encoded in [lossless, lossy] {
-        assert_eq!(u16::from_le_bytes([encoded[4], encoded[5]]), 2);
+        assert_eq!(u16::from_le_bytes([encoded[4], encoded[5]]), 1);
         assert_eq!(inspect_dims(&encoded).unwrap(), dims);
         let (decoded, decoded_dims) = decompress_u16(&encoded).unwrap();
         assert_eq!(decoded_dims, dims);

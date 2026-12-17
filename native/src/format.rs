@@ -17,15 +17,15 @@ pub const STREAM_MAGIC_LOSSLESS: &[u8; 4] = b"RDS3";
 pub const STREAM_MAGIC_LOSSY: &[u8; 4] = b"RQS3";
 
 #[doc(hidden)]
-pub const STREAM_VERSION: u16 = 2;
+pub const STREAM_VERSION: u16 = 1;
 
-pub(crate) const VERSION: u16 = 2;
+pub(crate) const VERSION: u16 = 1;
 
-pub(crate) const ND_VERSION: u16 = 2;
+pub(crate) const ND_VERSION: u16 = 1;
 
-pub(crate) const LOSSY_VERSION: u16 = 2;
+pub(crate) const LOSSY_VERSION: u16 = 1;
 
-// Format version 2 supports both entropy-coded and raw block records.
+// Format version 1 supports both entropy-coded and raw block records.
 pub(crate) const RAW_BLOCK_MARKER: u32 = u32::MAX;
 
 pub(crate) const RAW_RECORD_BYTES: usize = 20;
@@ -156,10 +156,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn all_format_versions_are_two() {
-        assert_eq!(VERSION, 2);
-        assert_eq!(ND_VERSION, 2);
-        assert_eq!(LOSSY_VERSION, 2);
-        assert_eq!(STREAM_VERSION, 2);
+    fn all_format_versions_are_one() {
+        assert_eq!(VERSION, 1);
+        assert_eq!(ND_VERSION, 1);
+        assert_eq!(LOSSY_VERSION, 1);
+        assert_eq!(STREAM_VERSION, 1);
     }
 }

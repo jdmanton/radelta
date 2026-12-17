@@ -267,7 +267,7 @@ its filter to mandatory during creation, including h5py custom filters, so an
 encoding error cannot silently skip compression or lossy quantisation. Even
 incompressible chunks remain valid Radelta streams, using raw pixel blocks
 when entropy coding would not save space. Tiny chunks include stream and
-block framing. Raw and entropy-coded blocks use the same version-2 format;
+block framing. Raw and entropy-coded blocks use the same version-1 format;
 HDF5's filter mask is not used to bypass lossy quantisation. Missing plugins
 cause compressed reads to fail.
 Decoded dimensions are checked against the stored chunk geometry before
@@ -287,7 +287,7 @@ Creation parameters are ten uint32 words:
 
 | Index | Meaning |
 | --- | --- |
-| 0 | Parameter schema version, 2 |
+| 0 | Parameter schema version, 1 |
 | 1 | Mode: 0 lossless, 1 calibrated lossy |
 | 2, 3 | Block depth, scale bits |
 | 4–5 | Offset, IEEE-754 binary64 bits, low word first |

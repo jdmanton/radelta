@@ -183,7 +183,7 @@ class CodecTests(NativeCase):
         with self.assertRaises(ValueError):
             decode_chunk(encoded, (3, 9, 7), "zyx", "u2", opts)
         with self.assertRaises(ValueError):
-            RadeltaCodec.from_dict({"name": "radelta.radelta", "configuration": {"version": 1}})
+            RadeltaCodec.from_dict({"name": "radelta.radelta", "configuration": {"version": 2}})
         self.assertEqual(RadeltaCodec.from_dict(RadeltaCodec("zyx").to_dict()).to_dict(), RadeltaCodec("zyx").to_dict())
 
     def test_invalid_inputs_and_large_metadata_only_image(self):
