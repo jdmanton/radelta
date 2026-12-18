@@ -4,7 +4,7 @@ The optional `radelta-zarr` Python package provides native Radelta codecs for
 **Zarr format 2 and 3**, with OME-Zarr **0.4 and 0.5** metadata respectively.
 It compresses unsigned 8-bit or 16-bit image chunks using the Rust/C codec.
 Lossless and camera-calibrated lossy modes are supported. Spatial prediction
-never crosses channel or time boundaries: axis names are explicit in every
+stays within each XY plane. Axis names are explicit in every
 codec configuration, including images without a Z or C axis.
 
 The companion tools import TIFF, export OME-TIFF and recompress existing

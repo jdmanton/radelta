@@ -8,10 +8,9 @@ use std::{fs, time::Instant};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = std::env::args().collect();
-    if args.len() < 7 {
+    if args.len() != 7 && !(args.len() == 9 && args[7] == "--output") {
         return Err(
-            "usage: benchmark_codec RAW X Y Z lossless|lossy REPEATS [BLOCK_DEPTH=4] [OUTPUT]"
-                .into(),
+            "usage: benchmark_codec RAW X Y Z lossless|lossy REPEATS [--output OUTPUT]".into(),
         );
     }
     let dims = Dims {
@@ -28,11 +27,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if repeats == 0 {
         return Err("repeats must be positive".into());
     }
-    let options = Options {
-        block_depth: args.get(7).map_or(Ok(4), |s| s.parse())?,
-    };
+    let options = Options::default();
     let calibration = LossyOptions {
-        block_depth: options.block_depth,
         offset_adu: 0.,
         gain_e_per_adu: 0.46,
         noise_step: 2.,

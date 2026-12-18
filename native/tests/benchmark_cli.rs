@@ -13,14 +13,7 @@ fn benchmark_commands_measure_and_validate_a_tiff() {
         }
     }
     for command in ["benchmark", "benchmark-lossy"] {
-        let mut args = vec![
-            command,
-            path.to_str().unwrap(),
-            "--repeats",
-            "2",
-            "--block-depth",
-            "2",
-        ];
+        let mut args = vec![command, path.to_str().unwrap(), "--repeats", "2"];
         if command == "benchmark-lossy" {
             args.extend([
                 "--offset-adu",
@@ -44,13 +37,14 @@ fn benchmark_commands_measure_and_validate_a_tiff() {
         for field in ["median of 2 runs", "encode rate:", "decode rate:", "ratio:"] {
             assert!(text.contains(field), "{text}");
         }
+        assert!(text.contains("XY (left + up)"));
         assert!(text.contains(if command == "benchmark" {
             "exact:         yes"
         } else {
             "RMSE:"
         }));
     }
-    for flag in ["--repeats", "--stream"] {
+    for flag in ["--repeats", "--stream", "--block-depth"] {
         let output = Command::new(env!("CARGO_BIN_EXE_radelta"))
             .args(["benchmark", path.to_str().unwrap(), flag, "0"])
             .output()

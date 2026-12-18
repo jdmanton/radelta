@@ -1,18 +1,15 @@
 {
   "rdl1_reference_v1.rdlt": {
-    "sha256": "7a867180411b1471bc4eabb3445fa7ce5f9dbb92e93e673c682d7ef50e44d4c8",
+    "sha256": "657a2b1c868417ce51c78e0e2cd8849f52663fc95c1e238ba8cc17a2c366cc19",
     "dims": {
       "x": 7,
       "y": 5,
       "z": 3
     },
-    "options": {
-      "block_depth": 2
-    },
-    "generator": "Raw reference records reframed for fixed 9-bit version 1"
+    "generator": "Raw planes using the pixel formulas in native/src/codec/test_support.rs"
   },
   "rdm2_reference_v1.rdlt": {
-    "sha256": "7e41aeb164af009c35bac099d42bb76ebbc3474c9a311f9de680d788d4bf7134",
+    "sha256": "64b8b55eaa2547911ce404926a52861c8a2d54f19a7c6717d2b0cb71c7a77ef9",
     "dims": {
       "x": 5,
       "y": 4,
@@ -20,10 +17,7 @@
       "c": 2,
       "t": 2
     },
-    "options": {
-      "block_depth": 2
-    },
-    "generator": "Raw reference records reframed for fixed 9-bit version 1"
+    "generator": "Raw planes using the pixel formulas in native/src/codec/test_support.rs"
   },
   "planar_u16_lzw_tiles.tif": {
     "sha256": "3817e133eb85b794605d2576cfe9c0182e89ae7ac26a46cb34162a895d66a762",
@@ -44,14 +38,11 @@
     "generator": "NumPy uint16 pixels and tifffile with imagecodecs; see README.md"
   },
   "rdl1_rans_v1.rdlt": {
-    "sha256": "350d9b114e0c11fe56ca493627c057cd959406f39658f4d1649d09927fa9eb1d",
+    "sha256": "96cb277323a65cbdae04656e9b3b3621d1828594dd8130bdb9669342003590f7",
     "dims": {
       "x": 17,
       "y": 9,
       "z": 3
-    },
-    "options": {
-      "block_depth": 2
     },
     "generator": "python scripts/rdl1_vector.py --write"
   }

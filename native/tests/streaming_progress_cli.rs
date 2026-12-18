@@ -10,7 +10,7 @@ fn forced_and_automatic_streaming_report_progress_and_preserve_planes() {
     let mut expected = Vec::new();
     {
         let mut tiff = TiffEncoder::new(File::create(&input).unwrap()).unwrap();
-        // 44 planes: multiple block-aligned chunks per TC volume at a
+        // 44 planes: multiple chunks per TC volume at a
         // 64 MiB budget, including a shorter final chunk. Perfect squares survive the chosen lossy step.
         for page in 0..44 {
             let pixels: Vec<u16> = (0..1024 * 1024)

@@ -49,9 +49,9 @@ radelta_compress_u16(
     encoded, encoded_size, &encoded_size);
 ```
 
-A NULL options pointer or a zero-initialized lossless options struct selects
-block depth 4 and fixed 9-bit rANS precision. Rebuild native callers with the new header.
-Both options structs have changed layout.
+Both modes code one XY plane per record with 9-bit rANS precision.
+Lossless callers may pass NULL for options. Rebuild callers against this
+header because the lossy structure now contains just three doubles.
 
 ## Decompression
 
@@ -63,7 +63,7 @@ For multidimensional data, use the `_nd` functions. Memory is contiguous `T,C,Z,
 
 ```c
 typedef struct radelta_options {
-    uint32_t block_depth;   /* 0 => 4 */
+    uint32_t reserved;      /* set to zero; ignored */
 } radelta_options;
 ```
 

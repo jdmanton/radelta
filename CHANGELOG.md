@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.12.0
+
+### Breaking changes
+
+- Use one record per XY plane and a left-plus-up context. Remove block depth
+  from the stream, CLI, bindings and HDF5 and Zarr parameters. HDF5 now takes
+  eight creation words and stores 14 for uint16 or 15 for uint8.
+- Rebuild the native library, callers and plugins together. The lossy options
+  structure contains only the three calibration doubles.
+- The stream, HDF5 parameter and Zarr configuration versions remain at 1.
+  Files written by 0.11.0 and earlier require their matching reader.
+  See the [migration notes](README.md#upgrading-to-0120).
+
+### Performance
+
+- Limit private histogram tables according to the number of pixels and
+  histogram entries. This reduces the work of merging large tables for
+  small planes.
+
 ## 0.11.0
 
 ### Breaking changes
@@ -20,7 +39,7 @@
 - The new bitstream, HDF5 filter parameters and Zarr codec configuration
   start at version 1. Older layouts that also carry version 1 are incompatible.
   Export existing data with the matching old reader before upgrading, or
-  re-encode from the original pixels. See the [migration notes](README.md#upgrading-to-0110).
+  re-encode from the original pixels. See the [migration notes](README.md#upgrading-to-0120).
 
 ### Command-line tools
 

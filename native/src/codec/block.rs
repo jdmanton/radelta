@@ -1,21 +1,13 @@
 //! Block histograms and four-lane rANS encoding/decoding kernels.
 
-use super::context::{compact_context, q_context};
+use super::context::q_context;
 use super::model::{EncodeSymbol, StaticModel};
 use super::{LANES, RANS_L, SCALE_BITS, TOTAL};
 use crate::format::RAW_RECORD_BYTES;
 use crate::types::{Dims, RadeltaError, Result};
 
-#[derive(Clone, Copy, Debug)]
-pub(super) struct BlockSpec {
-    pub(super) z0: usize,
-    pub(super) depth: usize,
-}
-
 #[derive(Debug)]
 pub(super) struct EncodedBlock {
-    pub(super) z0: usize,
-    pub(super) depth: usize,
     pub(super) q_states: [u32; LANES],
     pub(super) r_states: [u32; LANES],
     pub(super) q_bytes: Vec<u8>,
@@ -24,7 +16,6 @@ pub(super) struct EncodedBlock {
 
 #[derive(Debug)]
 pub(super) struct BorrowedEncodedBlock<'a> {
-    pub(super) depth: usize,
     pub(super) raw: bool,
     pub(super) q_states: [u32; LANES],
     pub(super) r_states: [u32; LANES],
@@ -55,23 +46,19 @@ pub(super) fn raw_block_plan(
     bytes_per_pixel: usize,
     model_bytes: usize,
 ) -> Vec<bool> {
-    let record_bytes = if bytes_per_pixel == 2 { 52 } else { 32 };
+    let record_bytes = if bytes_per_pixel == 2 { 48 } else { 28 };
+    let payload = plane as u128 * bytes_per_pixel as u128;
+    let stored = RAW_RECORD_BYTES as u128 + payload;
+    let fits = payload <= u32::MAX as u128;
     let mut chosen_bytes = model_bytes as u128;
-    let mut raw_bytes = 0u128;
-    let mut all_fit = true;
     let mut raw = Vec::with_capacity(blocks.len());
     for b in blocks {
-        let stored =
-            RAW_RECORD_BYTES as u128 + b.depth as u128 * plane as u128 * bytes_per_pixel as u128;
         let coded = record_bytes as u128 + b.q_bytes.len() as u128 + b.r_bytes.len() as u128;
-        let fits = stored - RAW_RECORD_BYTES as u128 <= u32::MAX as u128;
-        all_fit &= fits;
         let use_raw = fits && coded >= stored;
         raw.push(use_raw);
         chosen_bytes += if use_raw { stored } else { coded };
-        raw_bytes += stored;
     }
-    if all_fit && chosen_bytes >= raw_bytes {
+    if fits && chosen_bytes >= stored * blocks.len() as u128 {
         raw.fill(true);
     }
     raw
@@ -129,20 +116,11 @@ fn rans_encode_prepared(state: &mut u32, out: &mut Vec<u8>, symbol: &EncodeSymbo
     *state = x + quotient * symbol.complement as u32 + symbol.cum as u32;
 }
 
-// A span of zero symbols has mean context zero when all its causal
+// A span of zero symbols has context zero when all its causal
 // neighbors are zero. Callers exclude the special first row/column.
 #[inline(always)]
-fn zero_q_neighborhood<const N: usize>(
-    q: &[u8],
-    i: usize,
-    width: usize,
-    plane: usize,
-    local_z: usize,
-) -> bool {
-    q[i..i + N] == [0; N]
-        && q[i - 1] == 0
-        && q[i - width..i - width + N] == [0; N]
-        && (local_z == 0 || q[i - plane..i - plane + N] == [0; N])
+fn zero_q_neighborhood<const N: usize>(q: &[u8], i: usize, width: usize) -> bool {
+    q[i..i + N] == [0; N] && q[i - 1] == 0 && q[i - width..i - width + N] == [0; N]
 }
 
 #[inline(always)]
@@ -267,34 +245,16 @@ fn rans_decode_packed_r(
 fn decode_q_packed_one(
     out: &mut [u16],
     i: usize,
-    lz: usize,
     y: usize,
     x: usize,
-    plane: usize,
     width: usize,
-    compact_count: usize,
     q_alphabet: usize,
     state: &mut u32,
     bytes: &[u8],
     pos: &mut usize,
     table: &[u32],
 ) -> Result<()> {
-    let ctx = if x == 0 {
-        compact_count + q_alphabet
-    } else {
-        let l = out[i - 1] as u8;
-        if y == 0 {
-            compact_count + l as usize
-        } else {
-            let u = out[i - width] as u8;
-            let z = if lz == 0 {
-                ((l as u16 + u as u16) / 2) as u8
-            } else {
-                out[i - plane] as u8
-            };
-            compact_context(l, u, z)
-        }
-    };
+    let ctx = q_context(out, i, width, y, x, q_alphabet);
     let sym = rans_decode_packed_q(state, bytes, pos, table, ctx)?;
     if sym >= q_alphabet {
         return Err(RadeltaError("decoded packed q symbol out of range".into()));
@@ -328,87 +288,71 @@ fn decode_r_packed_one(
     Ok(())
 }
 
-// Several batches per worker let Rayon balance bright and empty slabs. Bound
-// extra private tables by 64 MiB; very large models use one table
-// per worker, and a single worker needs no balancing overhead.
-pub(super) fn histogram_grain(blocks: usize, entries: usize) -> usize {
+// Limit private tables when clearing and merging counters would dominate
+// counting pixels. All three inputs are positive for a validated volume.
+pub(super) fn histogram_grain(blocks: usize, entries: usize, voxels: usize) -> usize {
     let workers = rayon::current_num_threads();
     if workers == 1 {
         return blocks;
     }
     let bytes = entries.saturating_mul(std::mem::size_of::<u64>()).max(1);
     let budget_batches = (64 * 1024 * 1024 / bytes).max(workers);
-    let batches = workers.saturating_mul(4).min(budget_batches).min(blocks);
+    let work_batches = voxels.div_ceil(entries);
+    let worker_batches = workers.saturating_mul(4);
+    let batches = worker_batches.min(budget_batches).min(work_batches);
     blocks.div_ceil(batches)
 }
 
-pub(super) fn block_specs(z: usize, block_depth: usize) -> Vec<BlockSpec> {
-    let mut out = Vec::new();
-    let mut z0 = 0usize;
-    while z0 < z {
-        let depth = block_depth.min(z - z0);
-        out.push(BlockSpec { z0, depth });
-        z0 += depth;
-    }
-    out
-}
-
-#[allow(clippy::too_many_arguments)]
 pub(super) fn accumulate_block_counts(
     acc: &mut Counts,
     input: &[u16],
     q: &[u8],
     dims: Dims,
-    block: BlockSpec,
+    block: usize,
     q_alphabet: usize,
     r_alphabet: usize,
 ) {
     let plane = dims.x * dims.y;
-    for lz in 0..block.depth {
-        let gz = block.z0 + lz;
-        let zbase = gz * plane;
-        for y in 0..dims.y {
-            let row = zbase + y * dims.x;
-            macro_rules! accumulate_one {
-                ($x:expr) => {{
-                    let x = $x;
-                    let idx = row + x;
-                    let qs = q[idx] as usize;
-                    let ctx = q_context(q, dims, block.z0, lz, y, x, q_alphabet);
-                    acc.q[ctx * q_alphabet + qs] += 1;
+    let zbase = block * plane;
+    for y in 0..dims.y {
+        let row = zbase + y * dims.x;
+        macro_rules! accumulate_one {
+            ($x:expr) => {{
+                let x = $x;
+                let idx = row + x;
+                let qs = q[idx] as usize;
+                let ctx = q_context(q, idx, dims.x, y, x, q_alphabet);
+                acc.q[ctx * q_alphabet + qs] += 1;
 
-                    let qq = qs as u16;
-                    let r = input[idx] - qq * qq;
-                    acc.r[qs * r_alphabet + r as usize] += 1;
-                }};
-            }
-            accumulate_one!(0);
-            let mut x = 1;
-            while x + 4 <= dims.x {
-                if y > 0 && zero_q_neighborhood::<4>(q, row + x, dims.x, plane, lz) {
-                    let run = if x + 16 <= dims.x
-                        && zero_q_neighborhood::<16>(q, row + x, dims.x, plane, lz)
-                    {
-                        16
-                    } else {
-                        4
-                    };
-                    acc.q[0] += run as u64;
-                    acc.r[0] += run as u64;
-                    x += run;
-                    continue;
+                let qq = qs as u16;
+                let r = input[idx] - qq * qq;
+                acc.r[qs * r_alphabet + r as usize] += 1;
+            }};
+        }
+        accumulate_one!(0);
+        let mut x = 1;
+        while x + 4 <= dims.x {
+            if y > 0 && zero_q_neighborhood::<4>(q, row + x, dims.x) {
+                let run = if x + 16 <= dims.x && zero_q_neighborhood::<16>(q, row + x, dims.x) {
+                    16
                 } else {
-                    accumulate_one!(x);
-                    accumulate_one!(x + 1);
-                    accumulate_one!(x + 2);
-                    accumulate_one!(x + 3);
-                }
-                x += 4;
-            }
-            while x < dims.x {
+                    4
+                };
+                acc.q[0] += run as u64;
+                acc.r[0] += run as u64;
+                x += run;
+                continue;
+            } else {
                 accumulate_one!(x);
-                x += 1;
+                accumulate_one!(x + 1);
+                accumulate_one!(x + 2);
+                accumulate_one!(x + 3);
             }
+            x += 4;
+        }
+        while x < dims.x {
+            accumulate_one!(x);
+            x += 1;
         }
     }
 }
@@ -418,77 +362,71 @@ pub(super) fn encode_block(
     input: &[u16],
     q: &[u8],
     dims: Dims,
-    block: BlockSpec,
+    block: usize,
     q_alphabet: usize,
     q_model: &StaticModel,
     r_model: &StaticModel,
 ) -> Result<EncodedBlock> {
     let plane = dims.x * dims.y;
-    let block_voxels = block.depth * plane;
     let mut q_states = [RANS_L; LANES];
     let mut r_states = [RANS_L; LANES];
-    let mut q_bytes = Vec::with_capacity(block_voxels / 8 + 1024);
-    let mut r_bytes = Vec::with_capacity(block_voxels / 8 + 1024);
+    let mut q_bytes = Vec::with_capacity(plane / 8 + 1024);
+    let mut r_bytes = Vec::with_capacity(plane / 8 + 1024);
 
     let zero_symbol = q_model.encode.first().filter(|s| s.renorm_threshold != 0);
 
-    for lz in (0..block.depth).rev() {
-        let gz = block.z0 + lz;
-        let zbase = gz * plane;
-        for y in (0..dims.y).rev() {
-            let row = zbase + y * dims.x;
-            macro_rules! encode_one {
-                ($x:expr, $lane:expr) => {{
-                    let x = $x;
-                    let lane = $lane;
-                    let idx = row + x;
-                    let qs = q[idx] as usize;
-                    let qctx = q_context(q, dims, block.z0, lz, y, x, q_alphabet);
-                    rans_encode_symbol(&mut q_states[lane], &mut q_bytes, q_model, qctx, qs)?;
+    let zbase = block * plane;
+    for y in (0..dims.y).rev() {
+        let row = zbase + y * dims.x;
+        macro_rules! encode_one {
+            ($x:expr, $lane:expr) => {{
+                let x = $x;
+                let lane = $lane;
+                let idx = row + x;
+                let qs = q[idx] as usize;
+                let qctx = q_context(q, idx, dims.x, y, x, q_alphabet);
+                rans_encode_symbol(&mut q_states[lane], &mut q_bytes, q_model, qctx, qs)?;
 
-                    // Zero-valued pixels carry no remainder information. Omitting
-                    // this identity operation preserves lane order and byte output.
-                    if qs != 0 {
-                        let qq = qs as u16;
-                        let r = (input[idx] - qq * qq) as usize;
-                        rans_encode_symbol(&mut r_states[lane], &mut r_bytes, r_model, qs, r)?;
-                    }
-                }};
-            }
-            // Preserve reverse symbol/byte-stack order while making the
-            // four independent rANS state lanes explicit to the compiler.
-            let local_row = lz * plane + y * dims.x;
-            let mut x = dims.x;
-            while x > 0 && ((local_row + x - 1) & 3) != 3 {
-                x -= 1;
-                encode_one!(x, (local_row + x) & 3);
-            }
-            while x >= 4 {
-                x -= 4;
-                if let Some(symbol) = zero_symbol {
-                    if x > 0 && y > 0 && zero_q_neighborhood::<4>(q, row + x, dims.x, plane, lz) {
-                        rans_encode_prepared(&mut q_states[3], &mut q_bytes, symbol);
-                        rans_encode_prepared(&mut q_states[2], &mut q_bytes, symbol);
-                        rans_encode_prepared(&mut q_states[1], &mut q_bytes, symbol);
-                        rans_encode_prepared(&mut q_states[0], &mut q_bytes, symbol);
-                        continue;
-                    }
+                // Zero-valued pixels carry no remainder information. Omitting
+                // this identity operation preserves lane order and byte output.
+                if qs != 0 {
+                    let qq = qs as u16;
+                    let r = (input[idx] - qq * qq) as usize;
+                    rans_encode_symbol(&mut r_states[lane], &mut r_bytes, r_model, qs, r)?;
                 }
-                encode_one!(x + 3, 3);
-                encode_one!(x + 2, 2);
-                encode_one!(x + 1, 1);
-                encode_one!(x, 0);
+            }};
+        }
+        // Preserve reverse symbol/byte-stack order while making the
+        // four independent rANS state lanes explicit to the compiler.
+        let local_row = y * dims.x;
+        let mut x = dims.x;
+        while x > 0 && ((local_row + x - 1) & 3) != 3 {
+            x -= 1;
+            encode_one!(x, (local_row + x) & 3);
+        }
+        while x >= 4 {
+            x -= 4;
+            if let Some(symbol) = zero_symbol {
+                if x > 0 && y > 0 && zero_q_neighborhood::<4>(q, row + x, dims.x) {
+                    rans_encode_prepared(&mut q_states[3], &mut q_bytes, symbol);
+                    rans_encode_prepared(&mut q_states[2], &mut q_bytes, symbol);
+                    rans_encode_prepared(&mut q_states[1], &mut q_bytes, symbol);
+                    rans_encode_prepared(&mut q_states[0], &mut q_bytes, symbol);
+                    continue;
+                }
             }
-            while x > 0 {
-                x -= 1;
-                encode_one!(x, (local_row + x) & 3);
-            }
+            encode_one!(x + 3, 3);
+            encode_one!(x + 2, 2);
+            encode_one!(x + 1, 1);
+            encode_one!(x, 0);
+        }
+        while x > 0 {
+            x -= 1;
+            encode_one!(x, (local_row + x) & 3);
         }
     }
 
     Ok(EncodedBlock {
-        z0: block.z0,
-        depth: block.depth,
         q_states,
         r_states,
         q_bytes,
@@ -509,8 +447,7 @@ pub(super) fn decode_q_block_into_packed(
     out: &mut [u16],
 ) -> Result<()> {
     let plane = dims.x * dims.y;
-    let n = block.depth * plane;
-    if out.len() != n {
+    if out.len() != plane {
         return Err(RadeltaError(
             "packed direct decode output block has wrong length".into(),
         ));
@@ -518,7 +455,6 @@ pub(super) fn decode_q_block_into_packed(
 
     let mut q_states = block.q_states;
     let mut q_pos = block.q_bytes.len();
-    let compact_count = super::context::compact_count(q_alphabet);
     let entry = tables.q[0];
     let zero_freq = if entry & 0xff == 0 {
         (entry >> 8) & 0xfff
@@ -529,135 +465,114 @@ pub(super) fn decode_q_block_into_packed(
     // Align each row to lane 0, then decode groups of four with explicit lane
     // states. Contexts remain strictly causal because symbols are still decoded
     // in normal X order.
-    for lz in 0..block.depth {
-        for y in 0..dims.y {
-            let row0 = lz * plane + y * dims.x;
-            let mut x = 0usize;
-            while x < dims.x && ((row0 + x) & 3) != 0 {
-                let i = row0 + x;
-                let lane = i & 3;
-                decode_q_packed_one(
-                    out,
-                    i,
-                    lz,
-                    y,
-                    x,
-                    plane,
-                    dims.x,
-                    compact_count,
-                    q_alphabet,
-                    &mut q_states[lane],
-                    block.q_bytes,
-                    &mut q_pos,
-                    tables.q,
-                )?;
-                x += 1;
-            }
-            while x + 4 <= dims.x {
-                let i = row0 + x;
-                if zero_freq != 0
-                    && x > 0
-                    && y > 0
-                    && out[i - 1] == 0
-                    && out[i - dims.x..i - dims.x + 4] == [0; 4]
-                    && (lz == 0 || out[i - plane..i - plane + 4] == [0; 4])
-                    && q_states
-                        .iter()
-                        .all(|s| (s & ((1 << SCALE_BITS) - 1)) < zero_freq)
-                {
-                    // All four slots select q=0 in context zero. Decoding in
-                    // lane order preserves byte-stack consumption exactly.
-                    for state in &mut q_states {
-                        let slot = *state & ((1 << SCALE_BITS) - 1);
-                        let value = zero_freq * (*state >> SCALE_BITS) + slot;
-                        *state = renormalize_q(value, block.q_bytes, &mut q_pos)?;
-                    }
-                    out[i..i + 4].fill(0);
-                    x += 4;
-                    continue;
+    for y in 0..dims.y {
+        let row0 = y * dims.x;
+        let mut x = 0usize;
+        while x < dims.x && ((row0 + x) & 3) != 0 {
+            let i = row0 + x;
+            let lane = i & 3;
+            decode_q_packed_one(
+                out,
+                i,
+                y,
+                x,
+                dims.x,
+                q_alphabet,
+                &mut q_states[lane],
+                block.q_bytes,
+                &mut q_pos,
+                tables.q,
+            )?;
+            x += 1;
+        }
+        while x + 4 <= dims.x {
+            let i = row0 + x;
+            if zero_freq != 0
+                && x > 0
+                && y > 0
+                && out[i - 1] == 0
+                && out[i - dims.x..i - dims.x + 4] == [0; 4]
+                && q_states
+                    .iter()
+                    .all(|s| (s & ((1 << SCALE_BITS) - 1)) < zero_freq)
+            {
+                // All four slots select q=0 in context zero. Decoding in
+                // lane order preserves byte-stack consumption exactly.
+                for state in &mut q_states {
+                    let slot = *state & ((1 << SCALE_BITS) - 1);
+                    let value = zero_freq * (*state >> SCALE_BITS) + slot;
+                    *state = renormalize_q(value, block.q_bytes, &mut q_pos)?;
                 }
-                decode_q_packed_one(
-                    out,
-                    i,
-                    lz,
-                    y,
-                    x,
-                    plane,
-                    dims.x,
-                    compact_count,
-                    q_alphabet,
-                    &mut q_states[0],
-                    block.q_bytes,
-                    &mut q_pos,
-                    tables.q,
-                )?;
-                decode_q_packed_one(
-                    out,
-                    i + 1,
-                    lz,
-                    y,
-                    x + 1,
-                    plane,
-                    dims.x,
-                    compact_count,
-                    q_alphabet,
-                    &mut q_states[1],
-                    block.q_bytes,
-                    &mut q_pos,
-                    tables.q,
-                )?;
-                decode_q_packed_one(
-                    out,
-                    i + 2,
-                    lz,
-                    y,
-                    x + 2,
-                    plane,
-                    dims.x,
-                    compact_count,
-                    q_alphabet,
-                    &mut q_states[2],
-                    block.q_bytes,
-                    &mut q_pos,
-                    tables.q,
-                )?;
-                decode_q_packed_one(
-                    out,
-                    i + 3,
-                    lz,
-                    y,
-                    x + 3,
-                    plane,
-                    dims.x,
-                    compact_count,
-                    q_alphabet,
-                    &mut q_states[3],
-                    block.q_bytes,
-                    &mut q_pos,
-                    tables.q,
-                )?;
+                out[i..i + 4].fill(0);
                 x += 4;
+                continue;
             }
-            while x < dims.x {
-                let i = row0 + x;
-                let lane = i & 3;
-                decode_q_packed_one(
-                    out,
-                    i,
-                    lz,
-                    y,
-                    x,
-                    plane,
-                    dims.x,
-                    compact_count,
-                    q_alphabet,
-                    &mut q_states[lane],
-                    block.q_bytes,
-                    &mut q_pos,
-                    tables.q,
-                )?;
-                x += 1;
-            }
+            decode_q_packed_one(
+                out,
+                i,
+                y,
+                x,
+                dims.x,
+                q_alphabet,
+                &mut q_states[0],
+                block.q_bytes,
+                &mut q_pos,
+                tables.q,
+            )?;
+            decode_q_packed_one(
+                out,
+                i + 1,
+                y,
+                x + 1,
+                dims.x,
+                q_alphabet,
+                &mut q_states[1],
+                block.q_bytes,
+                &mut q_pos,
+                tables.q,
+            )?;
+            decode_q_packed_one(
+                out,
+                i + 2,
+                y,
+                x + 2,
+                dims.x,
+                q_alphabet,
+                &mut q_states[2],
+                block.q_bytes,
+                &mut q_pos,
+                tables.q,
+            )?;
+            decode_q_packed_one(
+                out,
+                i + 3,
+                y,
+                x + 3,
+                dims.x,
+                q_alphabet,
+                &mut q_states[3],
+                block.q_bytes,
+                &mut q_pos,
+                tables.q,
+            )?;
+            x += 4;
+        }
+        while x < dims.x {
+            let i = row0 + x;
+            let lane = i & 3;
+            decode_q_packed_one(
+                out,
+                i,
+                y,
+                x,
+                dims.x,
+                q_alphabet,
+                &mut q_states[lane],
+                block.q_bytes,
+                &mut q_pos,
+                tables.q,
+            )?;
+            x += 1;
         }
     }
     if q_pos != 0 {
@@ -740,50 +655,45 @@ pub(super) fn accumulate_q_block_counts(
     acc: &mut [u64],
     q: &[u8],
     dims: Dims,
-    block: BlockSpec,
+    block: usize,
     q_alphabet: usize,
 ) {
     let plane = dims.x * dims.y;
-    for lz in 0..block.depth {
-        let gz = block.z0 + lz;
-        let zbase = gz * plane;
-        for y in 0..dims.y {
-            let row = zbase + y * dims.x;
-            macro_rules! accumulate_one {
-                ($x:expr) => {{
-                    let x = $x;
-                    let idx = row + x;
-                    let qs = q[idx] as usize;
-                    let ctx = q_context(q, dims, block.z0, lz, y, x, q_alphabet);
-                    acc[ctx * q_alphabet + qs] += 1;
-                }};
-            }
-            accumulate_one!(0);
-            let mut x = 1;
-            while x + 4 <= dims.x {
-                if y > 0 && zero_q_neighborhood::<4>(q, row + x, dims.x, plane, lz) {
-                    let run = if x + 16 <= dims.x
-                        && zero_q_neighborhood::<16>(q, row + x, dims.x, plane, lz)
-                    {
-                        16
-                    } else {
-                        4
-                    };
-                    acc[0] += run as u64;
-                    x += run;
-                    continue;
+    let zbase = block * plane;
+    for y in 0..dims.y {
+        let row = zbase + y * dims.x;
+        macro_rules! accumulate_one {
+            ($x:expr) => {{
+                let x = $x;
+                let idx = row + x;
+                let qs = q[idx] as usize;
+                let ctx = q_context(q, idx, dims.x, y, x, q_alphabet);
+                acc[ctx * q_alphabet + qs] += 1;
+            }};
+        }
+        accumulate_one!(0);
+        let mut x = 1;
+        while x + 4 <= dims.x {
+            if y > 0 && zero_q_neighborhood::<4>(q, row + x, dims.x) {
+                let run = if x + 16 <= dims.x && zero_q_neighborhood::<16>(q, row + x, dims.x) {
+                    16
                 } else {
-                    accumulate_one!(x);
-                    accumulate_one!(x + 1);
-                    accumulate_one!(x + 2);
-                    accumulate_one!(x + 3);
-                }
-                x += 4;
-            }
-            while x < dims.x {
+                    4
+                };
+                acc[0] += run as u64;
+                x += run;
+                continue;
+            } else {
                 accumulate_one!(x);
-                x += 1;
+                accumulate_one!(x + 1);
+                accumulate_one!(x + 2);
+                accumulate_one!(x + 3);
             }
+            x += 4;
+        }
+        while x < dims.x {
+            accumulate_one!(x);
+            x += 1;
         }
     }
 }
@@ -791,66 +701,60 @@ pub(super) fn accumulate_q_block_counts(
 pub(super) fn encode_q_only_block(
     q: &[u8],
     dims: Dims,
-    block: BlockSpec,
+    block: usize,
     q_alphabet: usize,
     q_model: &StaticModel,
 ) -> Result<EncodedBlock> {
     let plane = dims.x * dims.y;
-    let block_voxels = block.depth * plane;
     let mut q_states = [RANS_L; LANES];
-    let mut q_bytes = Vec::with_capacity(block_voxels / 8 + 1024);
+    let mut q_bytes = Vec::with_capacity(plane / 8 + 1024);
 
     let zero_symbol = q_model.encode.first().filter(|s| s.renorm_threshold != 0);
 
-    for lz in (0..block.depth).rev() {
-        let gz = block.z0 + lz;
-        let zbase = gz * plane;
-        for y in (0..dims.y).rev() {
-            let row = zbase + y * dims.x;
-            macro_rules! encode_one {
-                ($x:expr, $lane:expr) => {{
-                    let x = $x;
-                    let lane = $lane;
-                    let idx = row + x;
-                    let qs = q[idx] as usize;
-                    let qctx = q_context(q, dims, block.z0, lz, y, x, q_alphabet);
-                    rans_encode_symbol(&mut q_states[lane], &mut q_bytes, q_model, qctx, qs)?;
-                }};
-            }
-            // Preserve reverse symbol/byte-stack order while making the
-            // four independent rANS state lanes explicit to the compiler.
-            let local_row = lz * plane + y * dims.x;
-            let mut x = dims.x;
-            while x > 0 && ((local_row + x - 1) & 3) != 3 {
-                x -= 1;
-                encode_one!(x, (local_row + x) & 3);
-            }
-            while x >= 4 {
-                x -= 4;
-                if let Some(symbol) = zero_symbol {
-                    if x > 0 && y > 0 && zero_q_neighborhood::<4>(q, row + x, dims.x, plane, lz) {
-                        rans_encode_prepared(&mut q_states[3], &mut q_bytes, symbol);
-                        rans_encode_prepared(&mut q_states[2], &mut q_bytes, symbol);
-                        rans_encode_prepared(&mut q_states[1], &mut q_bytes, symbol);
-                        rans_encode_prepared(&mut q_states[0], &mut q_bytes, symbol);
-                        continue;
-                    }
+    let zbase = block * plane;
+    for y in (0..dims.y).rev() {
+        let row = zbase + y * dims.x;
+        macro_rules! encode_one {
+            ($x:expr, $lane:expr) => {{
+                let x = $x;
+                let lane = $lane;
+                let idx = row + x;
+                let qs = q[idx] as usize;
+                let qctx = q_context(q, idx, dims.x, y, x, q_alphabet);
+                rans_encode_symbol(&mut q_states[lane], &mut q_bytes, q_model, qctx, qs)?;
+            }};
+        }
+        // Preserve reverse symbol/byte-stack order while making the
+        // four independent rANS state lanes explicit to the compiler.
+        let local_row = y * dims.x;
+        let mut x = dims.x;
+        while x > 0 && ((local_row + x - 1) & 3) != 3 {
+            x -= 1;
+            encode_one!(x, (local_row + x) & 3);
+        }
+        while x >= 4 {
+            x -= 4;
+            if let Some(symbol) = zero_symbol {
+                if x > 0 && y > 0 && zero_q_neighborhood::<4>(q, row + x, dims.x) {
+                    rans_encode_prepared(&mut q_states[3], &mut q_bytes, symbol);
+                    rans_encode_prepared(&mut q_states[2], &mut q_bytes, symbol);
+                    rans_encode_prepared(&mut q_states[1], &mut q_bytes, symbol);
+                    rans_encode_prepared(&mut q_states[0], &mut q_bytes, symbol);
+                    continue;
                 }
-                encode_one!(x + 3, 3);
-                encode_one!(x + 2, 2);
-                encode_one!(x + 1, 1);
-                encode_one!(x, 0);
             }
-            while x > 0 {
-                x -= 1;
-                encode_one!(x, (local_row + x) & 3);
-            }
+            encode_one!(x + 3, 3);
+            encode_one!(x + 2, 2);
+            encode_one!(x + 1, 1);
+            encode_one!(x, 0);
+        }
+        while x > 0 {
+            x -= 1;
+            encode_one!(x, (local_row + x) & 3);
         }
     }
 
     Ok(EncodedBlock {
-        z0: block.z0,
-        depth: block.depth,
         q_states,
         r_states: [RANS_L; LANES],
         q_bytes,
@@ -869,18 +773,14 @@ mod tests {
     #[test]
     fn raw_plan_counts_record_and_shared_model_overhead() {
         let block = EncodedBlock {
-            z0: 0,
-            depth: 1,
             q_states: [RANS_L; LANES],
             r_states: [RANS_L; LANES],
             q_bytes: vec![0; 168],
             r_bytes: Vec::new(),
         };
-        // 52 + 168 == 20 + 100*2: ties use raw, including rANS states.
+        // 48 + 168 == 16 + 100*2: ties use raw, including rANS states.
         assert_eq!(raw_block_plan(&[block], 100, 2, 0), [true]);
         let block = EncodedBlock {
-            z0: 0,
-            depth: 1,
             q_states: [RANS_L; LANES],
             r_states: [RANS_L; LANES],
             q_bytes: vec![0; 10],
@@ -894,6 +794,21 @@ mod tests {
     }
 
     #[test]
+    fn histogram_grain_groups_small_planes_with_large_tables() {
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(4)
+            .build()
+            .unwrap();
+        pool.install(|| {
+            let voxels = 31 * 256 * 256;
+            let entries = 768 * 256 + 256 * 511;
+            assert_eq!(histogram_grain(31, entries, voxels), 5);
+            assert_eq!(histogram_grain(16, entries, voxels), 3);
+            assert_eq!(histogram_grain(16, 1024, voxels), 1);
+        });
+    }
+
+    #[test]
     fn histogram_grain_bounds_work_and_private_table_memory() {
         for threads in [1, 2, 4, 8] {
             let pool = rayon::ThreadPoolBuilder::new()
@@ -903,10 +818,12 @@ mod tests {
             pool.install(|| {
                 for blocks in [1usize, 2, 47, 1024] {
                     for entries in [1usize, 37000, 1 << 21, usize::MAX] {
-                        let grain = histogram_grain(blocks, entries);
+                        let voxels = blocks * 65536;
+                        let grain = histogram_grain(blocks, entries, voxels);
                         assert!((1..=blocks).contains(&grain));
                         let batches = blocks.div_ceil(grain);
                         assert!(batches <= 4 * threads);
+                        assert!(batches <= voxels.div_ceil(entries));
                         let bytes = entries.saturating_mul(8) as u128;
                         let budget = (64u128 * 1024 * 1024).max(threads as u128 * bytes);
                         assert!(batches as u128 * bytes <= budget);
@@ -975,8 +892,7 @@ mod tests {
                 let contexts = q_context_count(alphabet);
                 let mut fast = Counts::new(contexts * alphabet, alphabet * r_alphabet);
                 let mut q_only = vec![0; contexts * alphabet];
-                let blocks = block_specs(z, 4);
-                for &block in &blocks {
+                for block in 0..z {
                     accumulate_block_counts(
                         &mut fast, &input, &q, dims, block, alphabet, r_alphabet,
                     );
@@ -988,14 +904,13 @@ mod tests {
                 let qt = packed_q_decode_table(&qm).unwrap();
                 let rt = packed_r_decode_table(&rm).unwrap();
                 let tables = PackedDecodeTables { q: &qt, r: &rt };
-                for block in blocks {
+                for block in 0..z {
                     let encoded =
                         encode_block(&input, &q, dims, block, alphabet, &qm, &rm).unwrap();
                     let only = encode_q_only_block(&q, dims, block, alphabet, &qm).unwrap();
                     assert_eq!(encoded.q_states, only.q_states);
                     assert_eq!(encoded.q_bytes, only.q_bytes);
                     let borrowed = BorrowedEncodedBlock {
-                        depth: block.depth,
                         raw: false,
                         q_states: encoded.q_states,
                         r_states: encoded.r_states,
@@ -1004,8 +919,8 @@ mod tests {
                         record: &[],
                         crc: 0,
                     };
-                    let size = block.depth * dims.x * dims.y;
-                    let start = block.z0 * dims.x * dims.y;
+                    let size = dims.x * dims.y;
+                    let start = block * dims.x * dims.y;
                     let mut fast_out = vec![0; size];
                     decode_block_into_packed(&borrowed, dims, alphabet, &tables, &mut fast_out)
                         .unwrap();

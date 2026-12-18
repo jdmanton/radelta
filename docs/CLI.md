@@ -155,8 +155,7 @@ pyramids. The usual `--metadata-limit-mib` applies.
 The report is written to stdout even with `--quiet`. Errors go to stderr.
 `--json` emits one object with named X, Y, Z, C and T dimensions (lowercase
 keys), exact byte counts and numeric ratios. `units` counts independent
-volumes or streaming chunks. Scale bits are always 9. A varying block depth
-is reported as `mixed` (JSON `null`). Lossy calibration has offset in ADU,
+volumes or streaming chunks. Scale bits are always 9. Lossy calibration has offset in ADU,
 gain in electrons/ADU and noise step. JSON `calibration` is null for lossless
 or mixed calibration, with `mixed_calibration` true only for the latter.
 
@@ -204,22 +203,17 @@ output buffer, matching the native C API. The commands verify lossless pixels
 exactly and report lossy reconstruction errors. They create no output files.
 Compression sizes include the multidimensional container header.
 
-Codec and dataset layout options apply. Benchmarks run in memory;
+Dataset layout options apply. Benchmarks run in memory;
 `--stream` and `--memory-mib` are rejected. Use release builds and the same
-input, calibration, block depth and worker count for
+input, calibration and worker count for
 comparisons. The commands print settings and worker count; `RAYON_NUM_THREADS`
 can fix the worker count before launching the process, or pass `--threads N`.
 
-## Codec options
+## Fixed codec settings
 
-| Option | Meaning | Default |
-| --- | --- | --- |
-| `--block-depth N` | Z planes per independent codec block | `4` |
-
-rANS probability precision is fixed at 9 bits.
-
-The `mean` context retains fractional neighbour means with a compact table and
-uses both left and upper neighbours on the first plane of each block.
+Both encoders use independent XY planes and 9-bit rANS precision. A shared
+table models each interior q value using the sum of its left and upper
+neighbours. Lossless encoding requires no compression settings.
 
 ## Dataset layout
 

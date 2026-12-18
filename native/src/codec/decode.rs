@@ -18,7 +18,6 @@ use rayon::prelude::*;
 
 struct ParsedLosslessStream<'a> {
     dims: Dims,
-    block_depth: usize,
     q_alphabet: usize,
     q_model: Option<StaticModel>,
     r_model: Option<StaticModel>,
@@ -27,18 +26,16 @@ struct ParsedLosslessStream<'a> {
 
 struct FixedHeader {
     dims: Dims,
-    block_depth: usize,
     q_max: usize,
     r_max: usize,
     q_model_len: usize,
     r_model_len: usize,
-    nblocks: usize,
     calibration: [f64; 3],
 }
 
 // Stop before the probability models. The regular decoder consumes the same
 // fixed fields and subsequently verifies the model and block checksums.
-pub(crate) fn inspect_settings(data: &[u8], len: u64) -> Result<(usize, [f64; 3])> {
+pub(crate) fn inspect_settings(data: &[u8], len: u64) -> Result<[f64; 3]> {
     let mut rd = Reader::new(data);
     let h = if data.starts_with(MAGIC_LOSSY) {
         lossy_header(&mut rd)?
@@ -49,11 +46,11 @@ pub(crate) fn inspect_settings(data: &[u8], len: u64) -> Result<(usize, [f64; 3]
         + h.q_model_len as u64
         + h.r_model_len as u64
         + 4
-        + h.nblocks as u64 * RAW_RECORD_BYTES as u64;
+        + h.dims.z as u64 * RAW_RECORD_BYTES as u64;
     if len < minimum {
         return Err(RadeltaError("truncated Radelta volume".into()));
     }
-    Ok((h.block_depth, h.calibration))
+    Ok(h.calibration)
 }
 
 fn lossless_header(rd: &mut Reader<'_>) -> Result<FixedHeader> {
@@ -75,10 +72,6 @@ fn lossless_header(rd: &mut Reader<'_>) -> Result<FixedHeader> {
     }
     dims.voxels()?;
 
-    let block_depth = rd.u32()? as usize;
-    if block_depth == 0 {
-        return Err(RadeltaError("RDL1 block depth is zero".into()));
-    }
     let q_max = rd.u16()? as usize;
     let r_max = rd.u16()? as usize;
     if q_max >= MAX_Q_ALPHABET {
@@ -98,21 +91,12 @@ fn lossless_header(rd: &mut Reader<'_>) -> Result<FixedHeader> {
     let _reserved = rd.u8()?;
     let q_model_len = rd.u32()? as usize;
     let r_model_len = rd.u32()? as usize;
-    let nblocks = rd.u32()? as usize;
-    let expected_blocks = dims.z.div_ceil(block_depth);
-    if nblocks != expected_blocks {
-        return Err(RadeltaError(format!(
-            "RDL1 block count {nblocks} does not match expected {expected_blocks}"
-        )));
-    }
     Ok(FixedHeader {
         dims,
-        block_depth,
         q_max,
         r_max,
         q_model_len,
         r_model_len,
-        nblocks,
         calibration: [0.0; 3],
     })
 }
@@ -122,12 +106,10 @@ fn parse_lossless_stream(data: &[u8]) -> Result<ParsedLosslessStream<'_>> {
     let mut rd = Reader::new(data);
     let FixedHeader {
         dims,
-        block_depth,
         q_max,
         r_max,
         q_model_len,
         r_model_len,
-        nblocks,
         ..
     } = lossless_header(&mut rd)?;
     let q_model_blob = rd.take(q_model_len)?;
@@ -153,34 +135,29 @@ fn parse_lossless_stream(data: &[u8]) -> Result<ParsedLosslessStream<'_>> {
     };
 
     let min_record = RAW_RECORD_BYTES;
-    if nblocks > rd.data.len().saturating_sub(rd.pos) / min_record {
+    if dims.z > rd.data.len().saturating_sub(rd.pos) / min_record {
         return Err(RadeltaError(
             "RDL1 block count exceeds available records".into(),
         ));
     }
     let mut blocks = Vec::new();
     blocks
-        .try_reserve_exact(nblocks)
+        .try_reserve_exact(dims.z)
         .map_err(|_| RadeltaError("cannot allocate RDL1 block index".into()))?;
-    for block_index in 0..nblocks {
+    for block_index in 0..dims.z {
         let start = rd.pos;
         let z0 = rd.u32()? as usize;
-        let depth = rd.u32()? as usize;
         let q_len = rd.u32()? as usize;
         let r_len = rd.u32()? as usize;
-        let expected_z0 = block_index * block_depth;
-        let expected_depth = block_depth.min(dims.z - expected_z0);
-        if z0 != expected_z0 || depth != expected_depth {
+        if z0 != block_index {
             return Err(RadeltaError(
                 "RDL1 block layout is inconsistent with the header".into(),
             ));
         }
         let raw = q_len == RAW_BLOCK_MARKER as usize;
         if raw {
-            let expected = depth
-                .checked_mul(dims.x)
-                .and_then(|v| v.checked_mul(dims.y))
-                .and_then(|v| v.checked_mul(2))
+            let expected = (dims.x * dims.y)
+                .checked_mul(2)
                 .ok_or_else(|| RadeltaError("raw block size overflow".into()))?;
             if r_len != expected {
                 return Err(RadeltaError("invalid raw block length".into()));
@@ -206,7 +183,6 @@ fn parse_lossless_stream(data: &[u8]) -> Result<ParsedLosslessStream<'_>> {
         let record = &data[start..rd.pos];
         let crc = rd.u32()?;
         blocks.push(BorrowedEncodedBlock {
-            depth,
             raw,
             q_states,
             r_states,
@@ -222,7 +198,6 @@ fn parse_lossless_stream(data: &[u8]) -> Result<ParsedLosslessStream<'_>> {
 
     Ok(ParsedLosslessStream {
         dims,
-        block_depth,
         q_alphabet,
         q_model,
         r_model,
@@ -240,10 +215,6 @@ fn decode_lossless_stream_into(stream: &ParsedLosslessStream<'_>, out: &mut [u16
     }
 
     let plane = stream.dims.x * stream.dims.y;
-    let nominal_chunk_voxels = stream
-        .block_depth
-        .checked_mul(plane)
-        .ok_or_else(|| RadeltaError("decoded block size overflow".into()))?;
 
     let q_table = stream
         .q_model
@@ -262,13 +233,10 @@ fn decode_lossless_stream_into(stream: &ParsedLosslessStream<'_>, out: &mut [u16
         r: &r_table,
     };
 
-    out.par_chunks_mut(nominal_chunk_voxels)
+    out.par_chunks_mut(plane)
         .zip(stream.blocks.par_iter())
         .try_for_each(|(chunk, block)| {
             block.verify()?;
-            if chunk.len() != block.depth * plane {
-                return Err(RadeltaError("decoded block/output layout mismatch".into()));
-            }
             if block.raw {
                 for (pixel, &bytes) in chunk.iter_mut().zip(block.q_bytes.as_chunks::<2>().0) {
                     *pixel = u16::from_le_bytes(bytes);
@@ -309,7 +277,6 @@ pub(crate) fn inspect_lossless_dims(data: &[u8]) -> Result<Dims> {
 
 struct ParsedLossyStream<'a> {
     dims: Dims,
-    block_depth: usize,
     q_alphabet: usize,
     q_model: Option<StaticModel>,
     blocks: Vec<BorrowedEncodedBlock<'a>>,
@@ -332,10 +299,6 @@ fn lossy_header(rd: &mut Reader<'_>) -> Result<FixedHeader> {
     };
     if dims.x == 0 || dims.y == 0 || dims.z == 0 {
         return Err(RadeltaError("zero-sized volume dimension".into()));
-    }
-    let block_depth = rd.u32()? as usize;
-    if block_depth == 0 {
-        return Err(RadeltaError("RDLQ block depth is zero".into()));
     }
     let q_max = rd.u16()? as usize;
     if q_max >= MAX_Q_ALPHABET {
@@ -361,21 +324,12 @@ fn lossy_header(rd: &mut Reader<'_>) -> Result<FixedHeader> {
         return Err(RadeltaError("invalid lossy calibration metadata".into()));
     }
     let q_model_len = rd.u32()? as usize;
-    let nblocks = rd.u32()? as usize;
-    let expected_blocks = dims.z.div_ceil(block_depth);
-    if nblocks != expected_blocks {
-        return Err(RadeltaError(format!(
-            "RDLQ block count {nblocks} does not match expected {expected_blocks}"
-        )));
-    }
     Ok(FixedHeader {
         dims,
-        block_depth,
         q_max,
         r_max: 0,
         q_model_len,
         r_model_len: 0,
-        nblocks,
         calibration: [offset_adu, gain_e_per_adu, noise_step],
     })
 }
@@ -385,10 +339,8 @@ fn parse_lossy_stream(data: &[u8]) -> Result<ParsedLossyStream<'_>> {
     let mut rd = Reader::new(data);
     let FixedHeader {
         dims,
-        block_depth,
         q_max,
         q_model_len,
-        nblocks,
         calibration: [offset_adu, gain_e_per_adu, noise_step],
         ..
     } = lossy_header(&mut rd)?;
@@ -406,23 +358,20 @@ fn parse_lossy_stream(data: &[u8]) -> Result<ParsedLossyStream<'_>> {
     };
 
     let min_record = RAW_RECORD_BYTES;
-    if nblocks > rd.data.len().saturating_sub(rd.pos) / min_record {
+    if dims.z > rd.data.len().saturating_sub(rd.pos) / min_record {
         return Err(RadeltaError(
             "RDLQ block count exceeds available records".into(),
         ));
     }
     let mut blocks = Vec::new();
     blocks
-        .try_reserve_exact(nblocks)
+        .try_reserve_exact(dims.z)
         .map_err(|_| RadeltaError("cannot allocate RDLQ block index".into()))?;
-    for _ in 0..nblocks {
+    for block_index in 0..dims.z {
         let start = rd.pos;
         let z0 = rd.u32()? as usize;
-        let depth = rd.u32()? as usize;
         let q_len = rd.u32()? as usize;
-        let expected_z0 = blocks.len() * block_depth;
-        let expected_depth = block_depth.min(dims.z - expected_z0);
-        if z0 != expected_z0 || depth != expected_depth {
+        if z0 != block_index {
             return Err(RadeltaError(
                 "RDLQ block layout is inconsistent with the header".into(),
             ));
@@ -431,10 +380,7 @@ fn parse_lossy_stream(data: &[u8]) -> Result<ParsedLossyStream<'_>> {
         let mut q_states = [0u32; LANES];
         let q_bytes = if raw {
             let raw_len = rd.u32()? as usize;
-            let expected = depth
-                .checked_mul(dims.x)
-                .and_then(|v| v.checked_mul(dims.y))
-                .ok_or_else(|| RadeltaError("raw block size overflow".into()))?;
+            let expected = dims.x * dims.y;
             if raw_len != expected {
                 return Err(RadeltaError("invalid raw block length".into()));
             }
@@ -453,7 +399,6 @@ fn parse_lossy_stream(data: &[u8]) -> Result<ParsedLossyStream<'_>> {
         let record = &data[start..rd.pos];
         let crc = rd.u32()?;
         blocks.push(BorrowedEncodedBlock {
-            depth,
             raw,
             q_states,
             r_states: [RANS_L; LANES],
@@ -472,7 +417,6 @@ fn parse_lossy_stream(data: &[u8]) -> Result<ParsedLossyStream<'_>> {
     dims.voxels()?;
     Ok(ParsedLossyStream {
         dims,
-        block_depth,
         q_alphabet,
         q_model,
         blocks,
@@ -491,10 +435,6 @@ fn decode_lossy_stream_into(stream: &ParsedLossyStream<'_>, out: &mut [u16]) -> 
         )));
     }
     let plane = stream.dims.x * stream.dims.y;
-    let chunk_voxels = stream
-        .block_depth
-        .checked_mul(plane)
-        .ok_or_else(|| RadeltaError("decoded block size overflow".into()))?;
     let q_table = stream
         .q_model
         .as_ref()
@@ -505,7 +445,7 @@ fn decode_lossy_stream_into(stream: &ParsedLossyStream<'_>, out: &mut [u16]) -> 
         q: &q_table,
         r: &[],
     };
-    out.par_chunks_mut(chunk_voxels)
+    out.par_chunks_mut(plane)
         .zip(stream.blocks.par_iter())
         .try_for_each(|(chunk, block)| {
             block.verify()?;
@@ -704,6 +644,34 @@ mod tests {
         LossyOptions, Options,
     };
     #[test]
+    fn planes_decode_out_of_order_and_swapped_records_are_rejected() {
+        let vector = include_bytes!("../../tests/fixtures/rdl1_rans_v1.rdlt");
+        let stream = parse_lossless_stream(vector).unwrap();
+        let expected = decompress_u16(vector).unwrap().0;
+        let qt = packed_q_decode_table(stream.q_model.as_ref().unwrap()).unwrap();
+        let rt = packed_r_decode_table(stream.r_model.as_ref().unwrap()).unwrap();
+        let tables = PackedDecodeTables { q: &qt, r: &rt };
+        let plane = stream.dims.x * stream.dims.y;
+        let mut pixels = vec![0; plane];
+        for z in [2, 0, 1] {
+            let block = &stream.blocks[z];
+            block.verify().unwrap();
+            pixels.fill(u16::MAX);
+            decode_block_into_packed(block, stream.dims, stream.q_alphabet, &tables, &mut pixels)
+                .unwrap();
+            assert_eq!(pixels, expected[z * plane..(z + 1) * plane]);
+        }
+
+        // Reorder two complete records, leaving their individual CRCs intact.
+        let mut swapped = vector.to_vec();
+        let last = stream.blocks[2].record.len() + 4;
+        let middle = stream.blocks[1].record.len() + 4;
+        let start = swapped.len() - last - middle;
+        swapped[start..].rotate_left(middle);
+        assert!(decompress_u16(&swapped).is_err());
+    }
+
+    #[test]
     fn incompressible_lossless_blocks_are_raw_without_models() {
         let dims = Dims {
             x: 128,
@@ -717,7 +685,10 @@ mod tests {
         assert!(stream.blocks.iter().all(|b| b.raw));
         assert!(stream.q_model.is_none() && stream.r_model.is_none());
         assert_eq!(stats.model_bytes, 0);
-        assert_eq!(encoded.len(), input.len() * 2 + 46 + 3 * RAW_RECORD_BYTES);
+        assert_eq!(
+            encoded.len(),
+            input.len() * 2 + 38 + dims.z * RAW_RECORD_BYTES
+        );
         assert_eq!(decompress_u16(&encoded).unwrap().0, input);
         let mut direct = vec![0; input.len()];
         decompress_u16_into(&encoded, &mut direct).unwrap();
@@ -728,40 +699,46 @@ mod tests {
     }
 
     #[test]
-    fn mixed_raw_and_compressed_blocks_roundtrip_with_partial_tail() {
-        let dims = Dims { x: 1, y: 1, z: 257 };
+    fn mixed_raw_and_compressed_planes_roundtrip() {
+        // A one-column image uses the same q context throughout. The final
+        // plane covers the full domain against a model dominated by zeros.
+        let dims = Dims {
+            x: 1,
+            y: 65536,
+            z: 4,
+        };
         let mut input = vec![0; dims.voxels().unwrap()];
-        input[256] = 54321;
-        let encoded = compress_u16(&input, dims, Options { block_depth: 128 }).unwrap();
+        let tail = input.len() - dims.x * dims.y;
+        for (i, v) in input[tail..].iter_mut().enumerate() {
+            *v = (i as u16).wrapping_add(54321);
+        }
+        let encoded = compress_u16(&input, dims, Options::default()).unwrap();
         let stream = parse_lossless_stream(&encoded).unwrap();
-        assert_eq!(
-            stream.blocks.iter().map(|b| b.raw).collect::<Vec<_>>(),
-            [false, false, true]
-        );
-        assert_eq!(stream.blocks[2].depth, 1);
-        assert_eq!(stream.blocks[2].q_bytes, &54321u16.to_le_bytes());
+        let (last, full) = stream.blocks.split_last().unwrap();
+        assert_eq!(full.len(), 3);
+        assert!(full.iter().all(|b| !b.raw));
+        assert!(last.raw);
+        assert_eq!(&last.q_bytes[..2], &54321u16.to_le_bytes());
         assert_eq!(decompress_u16(&encoded).unwrap().0, input);
 
-        let encoded = compress_lossy_u16(
-            &input,
-            dims,
-            LossyOptions {
-                block_depth: 128,
-                ..LossyOptions::default()
-            },
-        )
-        .unwrap();
+        for v in &mut input[tail..] {
+            let q = *v & 255;
+            *v = q * q;
+        }
+        let encoded = compress_lossy_u16(&input, dims, LossyOptions::default()).unwrap();
         let stream = parse_lossy_stream(&encoded).unwrap();
-        assert_eq!(
-            stream.blocks.iter().map(|b| b.raw).collect::<Vec<_>>(),
-            [false, false, true]
-        );
+        let (last, full) = stream.blocks.split_last().unwrap();
+        assert_eq!(full.len(), 3);
+        assert!(full.iter().all(|b| !b.raw));
+        assert!(last.raw);
         let decoded = decompress_u16(&encoded).unwrap().0;
-        assert_eq!(&decoded[..256], &input[..256]);
-        assert_eq!(
-            decoded[256],
-            lossy_reconstruct(lossy_quantize(input[256], 0., 1., 2.) as u8, 0., 1., 2.)
-        );
+        assert_eq!(&decoded[..tail], &input[..tail]);
+        for (&v, &actual) in input[tail..].iter().zip(&decoded[tail..]) {
+            assert_eq!(
+                actual,
+                lossy_reconstruct(lossy_quantize(v, 0., 1., 2.) as u8, 0., 1., 2.)
+            );
+        }
     }
 
     #[test]
@@ -785,7 +762,7 @@ mod tests {
         let stream = parse_lossy_stream(&encoded).unwrap();
         assert!(stream.blocks.iter().all(|b| b.raw));
         assert!(stream.q_model.is_none());
-        assert_eq!(encoded.len(), input.len() + 66 + 2 * RAW_RECORD_BYTES);
+        assert_eq!(encoded.len(), input.len() + 58 + dims.z * RAW_RECORD_BYTES);
         let expected: Vec<_> = input
             .iter()
             .map(|&v| lossy_reconstruct(lossy_quantize(v, 0.0, 1.0, 2.0) as u8, 0.0, 1.0, 2.0))

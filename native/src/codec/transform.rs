@@ -165,7 +165,6 @@ mod tests {
                 offset_adu,
                 gain_e_per_adu,
                 noise_step,
-                ..LossyOptions::default()
             };
             let expected: Vec<u8> = domain
                 .iter()

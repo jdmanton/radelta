@@ -19,7 +19,7 @@ enum {
 };
 
 typedef struct radelta_options {
-    uint32_t block_depth;   /* 0 => default (4) */
+    uint32_t reserved;      /* set to zero; ignored */
 } radelta_options;
 
 /*
@@ -34,7 +34,6 @@ typedef struct radelta_options {
  * of 1 is relatively conservative; 2 is approximately round(sqrt(e-)).
  */
 typedef struct radelta_lossy_options {
-    uint32_t block_depth;       /* 0 => default (4) */
     double offset_adu;
     double gain_e_per_adu;
     double noise_step;

@@ -355,7 +355,6 @@ pub unsafe extern "C" fn radelta_writer_create_lossy_u16(
             offset_adu,
             gain_e_per_adu,
             noise_step,
-            ..LossyOptions::default()
         };
         if let Err(e) = opts.validate_calibration() {
             set_last_error(e.to_string());

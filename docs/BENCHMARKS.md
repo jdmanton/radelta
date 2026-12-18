@@ -50,7 +50,7 @@ Use each script's `--help` for its complete arguments.
 
 | Script | Workload |
 | --- | --- |
-| `scripts/benchmark_codec.py` | Pixel codec, block depths and small chunks |
+| `scripts/benchmark_codec.py` | Plane codec and small chunks |
 | `scripts/benchmark_tiff_io.py` | TIFF encoding, decoding and layout-reading time |
 | `scripts/benchmark_radelta_output.py` | Encoded output and metadata attachment |
 | `scripts/benchmark_radelta_reads.py` | Indexed file opening and Python array reads |

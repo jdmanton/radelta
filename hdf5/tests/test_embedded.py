@@ -40,9 +40,9 @@ class EmbeddedTests(unittest.TestCase):
                         # ND container header and one volume-length prefix.
                         payload = payload[40:]
                         self.assertEqual(int.from_bytes(payload[4:6], "little"), 1)
-                        # A single raw block, no model tables or rANS states.
+                        # One raw record per plane, no model tables or rANS states.
                         self.assertEqual(len(payload), image.size*(1 if lossy else 2)
-                                         + (66 if lossy else 46) + 20)
+                                         + (58 if lossy else 38) + 3 * 16)
                     with h5py.File(Path(d)/"raw.h5") as f:
                         np.testing.assert_array_equal(f["data"][:], q*q if lossy else image)
 
@@ -53,10 +53,10 @@ class EmbeddedTests(unittest.TestCase):
             identifier, flags, params, _ = ds.id.get_create_plist().get_filter(0)
             self.assertEqual(identifier, 65024)
             self.assertEqual(flags & h5py.h5z.FLAG_OPTIONAL, 0)
-            self.assertEqual(len(params), 15)
-            self.assertEqual(params[14], 1)
+            self.assertEqual(len(params), 14)
+            self.assertEqual(params[13], 1)
             self.assertEqual(params[0], 1)
-            self.assertEqual(params[9:14], (5, 4, 2, 1, 1))
+            self.assertEqual(params[8:13], (5, 4, 2, 1, 1))
             ds.id.close()
             np.testing.assert_array_equal(f["data"][:], image)
 

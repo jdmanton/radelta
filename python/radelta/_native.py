@@ -12,12 +12,12 @@ HANDLE = ct.c_void_p
 
 
 class Options(ct.Structure):
-    _fields_ = [("block_depth", ct.c_uint32)]
+    _fields_ = [("reserved", ct.c_uint32)]
 
 
 class LossyOptions(ct.Structure):
-    _fields_ = Options._fields_ + [("offset_adu", ct.c_double), ("gain_e_per_adu", ct.c_double),
-                                  ("noise_step", ct.c_double)]
+    _fields_ = [("offset_adu", ct.c_double), ("gain_e_per_adu", ct.c_double),
+                ("noise_step", ct.c_double)]
 
 
 class FileInfo(ct.Structure):

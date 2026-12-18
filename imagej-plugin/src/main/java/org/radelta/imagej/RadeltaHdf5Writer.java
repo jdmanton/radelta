@@ -33,7 +33,6 @@ final class RadeltaHdf5Writer {
     private static final long TARGET_CHUNK_BYTES = 8L << 20;
     private static final long MAX_CHUNK_BYTES = (1L << 32) - 1;
     private static final int PARAMETER_VERSION = 1;
-    private static final int DEFAULT_BLOCK_DEPTH = 4;
 
     /** Encoding settings; chunk extents of zero select the defaults. */
     static final class Settings {
@@ -118,25 +117,24 @@ final class RadeltaHdf5Writer {
     }
 
     /**
-     * All 15 filter parameters. The embedded filter cannot derive the chunk
+     * All 14 filter parameters. The embedded filter cannot derive the chunk
      * geometry and byte order itself, so the writer supplies them: version,
-     * lossy flag, block depth, offset/gain/noise as
+     * lossy flag, offset/gain/noise as
      * low/high words, chunk X,Y,Z,C,T padded with 1, and 0 for little-endian.
      */
     static int[] filterParameters(Settings settings, long[] chunks) {
-        int[] p = new int[15];
+        int[] p = new int[14];
         p[0] = PARAMETER_VERSION;
         p[1] = settings.lossy ? 1 : 0;
-        p[2] = DEFAULT_BLOCK_DEPTH;
         double[] values = {settings.offsetAdu, settings.gainEPerAdu, settings.noiseStep};
         for (int i = 0; i < 3; ++i) {
             long bits = Double.doubleToRawLongBits(values[i]);
-            p[3 + 2 * i] = (int) bits;
-            p[4 + 2 * i] = (int) (bits >>> 32);
+            p[2 + 2 * i] = (int) bits;
+            p[3 + 2 * i] = (int) (bits >>> 32);
         }
-        for (int i = 0; i < 5; ++i) p[9 + i] = 1;
-        for (int i = 0; i < chunks.length; ++i) p[9 + i] = (int) chunks[chunks.length - 1 - i];
-        p[14] = 0;
+        for (int i = 0; i < 5; ++i) p[8 + i] = 1;
+        for (int i = 0; i < chunks.length; ++i) p[8 + i] = (int) chunks[chunks.length - 1 - i];
+        p[13] = 0;
         return p;
     }
 
@@ -170,7 +168,7 @@ final class RadeltaHdf5Writer {
         return new float[] {(float) z, (float) y, (float) x};
     }
 
-    /** The codec version in the embedded filter's name, e.g. "0.11.0". */
+    /** The codec version in the embedded filter's name, e.g. "0.12.0". */
     static String filterVersion(String name) {
         String prefix = "Radelta ";
         if (name == null || !name.startsWith(prefix)) return "unknown";

@@ -64,7 +64,8 @@ fn indexed_containers_read_random_planes_and_reject_incomplete_records() {
                 let result = verify_file(&path, decode).unwrap();
                 assert_eq!(result.dims, dims);
                 assert_eq!(result.info.units, if kind == "nd" { 4 } else { 12 });
-                assert_eq!(result.blocks, if kind == "nd" { 8 } else { 12 });
+                // Four volumes of seven planes. Streaming splits each into 3 + 3 + 1.
+                assert_eq!(result.blocks, 28);
             }
             for t in [1, 0] {
                 for c in [1, 0] {

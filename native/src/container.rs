@@ -383,7 +383,6 @@ mod tests {
             offset_adu: 0.0,
             gain_e_per_adu: 0.46,
             noise_step: 2.0,
-            ..LossyOptions::default()
         };
         let enc = compress_lossy_u16_nd(&input, dims, opts).unwrap();
         let (dec, dd) = decompress_u16_nd(&enc).unwrap();

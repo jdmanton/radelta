@@ -28,7 +28,7 @@ fn reports_counts_and_rejects_corruption() {
     let output = run(file, &["--json"]);
     assert!(output.status.success());
     let json = String::from_utf8(output.stdout).unwrap();
-    assert!(json.contains(r#""volumes":4,"units":4,"blocks":8"#));
+    assert!(json.contains(r#""volumes":4,"units":4,"blocks":12"#));
     let output = run(file, &["--quiet", "--decode"]);
     assert!(output.status.success());
     assert!(output.stdout.is_empty());
@@ -49,7 +49,7 @@ fn reports_counts_and_rejects_corruption() {
     trailing.push(0);
     rejected(&path, &trailing);
     let mut header = data.clone();
-    header[29] ^= 1;
+    header[25] ^= 1;
     rejected(&path, &header);
     let mut metadata = data;
     set_metadata(&mut metadata, b"opaque metadata").unwrap();
@@ -87,9 +87,9 @@ fn verifies_entropy_coded_volumes_and_distinguishes_decode_errors() {
     // A valid checksum cannot establish that decoded symbols are in range.
     let tiny = Dims { x: 3, y: 2, z: 1 };
     let mut raw = compress_lossy_u16(&[7; 6], tiny, LossyOptions::default()).unwrap();
-    let start = 66;
-    assert_eq!(&raw[start + 8..start + 12], &u32::MAX.to_le_bytes());
-    raw[start + 16] = 255;
+    let start = 58;
+    assert_eq!(&raw[start + 4..start + 8], &u32::MAX.to_le_bytes());
+    raw[start + 12] = 255;
     let end = raw.len() - 4;
     let crc = crc32fast::hash(&raw[start..end]);
     raw[end..].copy_from_slice(&crc.to_le_bytes());

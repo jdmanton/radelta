@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.18)
-project(radelta_hdf5 VERSION 0.11.0 LANGUAGES C)
+project(radelta_hdf5 VERSION 0.12.0 LANGUAGES C)
 include(CTest)
 find_package(HDF5 1.8.15 REQUIRED COMPONENTS C)
 if(TARGET HDF5::HDF5)
@@ -61,7 +61,7 @@ install(TARGETS H5Zradelta LIBRARY DESTINATION lib/hdf5/plugins RUNTIME DESTINAT
 
 # Embedded filter for applications that bundle their own HDF5, including
 # Fiji/JHDF5. It decodes any Radelta dataset and encodes datasets created with
-# all 15 filter parameters (as the ImageJ plugin does). Headers define the
+# all 14 filter parameters (as the ImageJ plugin does). Headers define the
 # stable filter-plugin ABI; no HDF5 library is linked.
 add_library(H5Zradelta_fiji MODULE src/H5Zradelta.c)
 add_dependencies(H5Zradelta_fiji radelta_codec)

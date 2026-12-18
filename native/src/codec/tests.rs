@@ -26,7 +26,7 @@ fn compressed_streams_use_version_one() {
         compress_lossy_u16(&input, dims, LossyOptions::default()).unwrap(),
     ] {
         assert_eq!(u16::from_le_bytes([encoded[4], encoded[5]]), 1);
-        assert_eq!(&encoded[28..30], &[4, 0]); // lanes, reserved
+        assert_eq!(&encoded[24..26], &[4, 0]); // lanes, reserved
         assert_eq!(decompress_u16(&encoded).unwrap().0, input);
     }
 }
@@ -38,23 +38,23 @@ fn raw_records_reject_damage_invalid_lengths_and_missing_models() {
         compress_u16(&[7; 6], dims, Options::default()).unwrap(),
         compress_lossy_u16(&[7; 6], dims, LossyOptions::default()).unwrap(),
     ] {
-        let start = if &encoded[..4] == MAGIC { 46 } else { 66 };
+        let start = if &encoded[..4] == MAGIC { 38 } else { 58 };
         assert_eq!(
-            u32::from_le_bytes(encoded[start + 8..start + 12].try_into().unwrap()),
+            u32::from_le_bytes(encoded[start + 4..start + 8].try_into().unwrap()),
             RAW_BLOCK_MARKER
         );
         let mut damaged = encoded.clone();
-        damaged[start + 16] ^= 1;
+        damaged[start + 12] ^= 1;
         assert!(decompress_u16(&damaged).is_err());
         assert!(decompress_u16(&encoded[..encoded.len() - 1]).is_err());
         let mut length = encoded.clone();
-        length[start + 12..start + 16].copy_from_slice(&u32::MAX.to_le_bytes());
+        length[start + 8..start + 12].copy_from_slice(&u32::MAX.to_le_bytes());
         assert!(decompress_u16(&length)
             .unwrap_err()
             .0
             .contains("raw block length"));
         let mut no_model = encoded.clone();
-        no_model[start + 8..start + 12].copy_from_slice(&0u32.to_le_bytes());
+        no_model[start + 4..start + 8].copy_from_slice(&0u32.to_le_bytes());
         assert!(decompress_u16(&no_model)
             .unwrap_err()
             .0
@@ -73,9 +73,9 @@ fn raw_records_reject_damage_invalid_lengths_and_missing_models() {
             .contains("unsupported"));
     }
     let mut encoded = compress_lossy_u16(&[7; 6], dims, LossyOptions::default()).unwrap();
-    encoded[66 + 16] = 255; // q_max is much smaller.
+    encoded[58 + 12] = 255; // q_max is much smaller.
     encoded.truncate(encoded.len() - 4);
-    put_block_crc(&mut encoded, 66);
+    put_block_crc(&mut encoded, 58);
     assert!(decompress_u16(&encoded)
         .unwrap_err()
         .0
@@ -94,7 +94,7 @@ fn roundtrip_small() {
             }
         }
     }
-    let opts = Options { block_depth: 3 };
+    let opts = Options::default();
     let enc = compress_u16(&data, dims, opts).unwrap();
     let (dec, dd) = decompress_u16(&enc).unwrap();
     assert_eq!(dd, dims);
@@ -107,7 +107,7 @@ fn roundtrip_small_strided() {
     let data: Vec<u16> = (0..dims.voxels().unwrap())
         .map(|i| ((i * 37 + (i / 7) * 11) % 65536) as u16)
         .collect();
-    let opts = Options { block_depth: 2 };
+    let opts = Options::default();
     let enc = compress_u16(&data, dims, opts).unwrap();
     let (dec, _) = decompress_u16(&enc).unwrap();
     assert_eq!(dec, data);
@@ -120,7 +120,6 @@ fn lossy_smoke_and_metadata_roundtrip() {
         .map(|i| 100u16 + ((i * 13 + (i / 5) * 3) % 1200) as u16)
         .collect();
     let opts = LossyOptions {
-        block_depth: 2,
         offset_adu: 100.0,
         gain_e_per_adu: 0.5,
         noise_step: 2.0,
@@ -144,17 +143,15 @@ fn lossy_smoke_and_metadata_roundtrip() {
 }
 
 #[test]
-fn lossy_packed_decoder_roundtrips_block_depths() {
+fn lossy_packed_decoder_roundtrips_odd_depth() {
     let dims = Dims { x: 11, y: 7, z: 5 };
     let input: Vec<u16> = (0..dims.voxels().unwrap())
         .map(|i| ((i * 137 + (i / 11) * 59) % 4096) as u16)
         .collect();
-    let base_options = LossyOptions {
-        block_depth: 2,
+    let options = LossyOptions {
         offset_adu: 100.0,
         gain_e_per_adu: 0.5,
         noise_step: 2.0,
-        ..LossyOptions::default()
     };
     let expected: Vec<u16> = input
         .iter()
@@ -163,23 +160,17 @@ fn lossy_packed_decoder_roundtrips_block_depths() {
             lossy_reconstruct(q as u8, 100.0, 0.5, 2.0)
         })
         .collect();
-    for block_depth in [1, 4, 9] {
-        let options = LossyOptions {
-            block_depth,
-            ..base_options
-        };
-        let encoded = compress_lossy_u16(&input, dims, options).unwrap();
-        let (decoded, decoded_dims) = decompress_u16(&encoded).unwrap();
-        assert_eq!(decoded_dims, dims);
-        assert_eq!(decoded, expected, "depth={block_depth}");
-        let mut direct = vec![u16::MAX; input.len()];
-        assert_eq!(decompress_u16_into(&encoded, &mut direct).unwrap(), dims);
-        assert_eq!(direct, expected, "direct depth={block_depth}");
-        let mut wrong = vec![123; input.len() - 1];
-        assert!(decompress_u16_into(&encoded, &mut wrong).is_err());
-        assert!(wrong.iter().all(|&v| v == 123));
-        assert!(decompress_u16_into(&encoded[..encoded.len() - 1], &mut direct).is_err());
-    }
+    let encoded = compress_lossy_u16(&input, dims, options).unwrap();
+    let (decoded, decoded_dims) = decompress_u16(&encoded).unwrap();
+    assert_eq!(decoded_dims, dims);
+    assert_eq!(decoded, expected);
+    let mut direct = vec![u16::MAX; input.len()];
+    assert_eq!(decompress_u16_into(&encoded, &mut direct).unwrap(), dims);
+    assert_eq!(direct, expected);
+    let mut wrong = vec![123; input.len() - 1];
+    assert!(decompress_u16_into(&encoded, &mut wrong).is_err());
+    assert!(wrong.iter().all(|&v| v == 123));
+    assert!(decompress_u16_into(&encoded[..encoded.len() - 1], &mut direct).is_err());
 }
 
 #[test]
@@ -250,6 +241,8 @@ fn histogram_batching_is_independent_of_worker_count() {
     };
     let mut input = structured_volume(dims);
     for (i, pixel) in input.iter_mut().enumerate() {
+        // Keep tables small enough to exercise parallel histogram reduction.
+        *pixel &= 255;
         if (i / (dims.x * dims.y * 4)) % 3 != 1 {
             *pixel = 0;
         }
@@ -277,7 +270,7 @@ fn single_volume_headers_roundtrip() {
     let lossy = compress_lossy_u16(&input, dims, LossyOptions::default()).unwrap();
     for encoded in [lossless, lossy] {
         assert_eq!(u16::from_le_bytes([encoded[4], encoded[5]]), 1);
-        assert_eq!(&encoded[28..30], &[4, 0]); // lanes, reserved
+        assert_eq!(&encoded[24..26], &[4, 0]); // lanes, reserved
         assert_eq!(inspect_dims(&encoded).unwrap(), dims);
         let (decoded, decoded_dims) = decompress_u16(&encoded).unwrap();
         assert_eq!(decoded_dims, dims);
@@ -286,22 +279,19 @@ fn single_volume_headers_roundtrip() {
 }
 
 #[test]
-fn lossless_decoder_roundtrips_supported_settings() {
+fn lossless_decodes_into_supplied_buffer() {
     let dims = Dims { x: 23, y: 11, z: 7 };
     let input = structured_volume(dims);
-    let cases = [Options::default(), Options { block_depth: 8 }];
-
-    for options in cases {
-        let encoded = compress_u16(&input, dims, options).unwrap();
-        let mut decoded = vec![0u16; input.len()];
-        let decoded_dims = decompress_u16_into(&encoded, &mut decoded).unwrap();
-        assert_eq!(decoded_dims, dims);
-        assert_eq!(decoded, input);
-    }
+    let options = Options::default();
+    let encoded = compress_u16(&input, dims, options).unwrap();
+    let mut decoded = vec![0u16; input.len()];
+    let decoded_dims = decompress_u16_into(&encoded, &mut decoded).unwrap();
+    assert_eq!(decoded_dims, dims);
+    assert_eq!(decoded, input);
 }
 
 #[test]
-fn mean_context_roundtrips_degenerate_axes_and_full_range_values() {
+fn plane_context_roundtrips_degenerate_axes_and_full_range_values() {
     for dims in [
         Dims { x: 1, y: 7, z: 5 },
         Dims { x: 11, y: 1, z: 5 },
@@ -315,14 +305,13 @@ fn mean_context_roundtrips_degenerate_axes_and_full_range_values() {
                 _ => (i.wrapping_mul(40503) & 65535) as u16,
             })
             .collect();
-        let options = Options { block_depth: 2 };
+        let options = Options::default();
         let encoded = compress_u16(&input, dims, options).unwrap();
         let mut decoded = vec![0; input.len()];
         assert_eq!(decompress_u16_into(&encoded, &mut decoded).unwrap(), dims);
         assert_eq!(decoded, input);
 
         let lossy_options = LossyOptions {
-            block_depth: 2,
             noise_step: 4.0,
             ..LossyOptions::default()
         };
@@ -364,7 +353,7 @@ fn malformed_lossless_streams_are_rejected() {
     assert!(decompress_u16(&trailing).is_err());
 
     let mut bad_lanes = encoded.clone();
-    bad_lanes[28] = 3;
+    bad_lanes[24] = 3;
     assert!(decompress_u16(&bad_lanes).is_err());
 
     let mut bad_magic = encoded;
@@ -425,9 +414,8 @@ fn every_single_bit_flip_outside_flags_is_rejected() {
     let dims = Dims { x: 9, y: 7, z: 5 };
     let input = structured_volume(dims);
     let (input5, dims5) = golden_rdm2_expected();
-    let options = Options { block_depth: 2 };
+    let options = Options::default();
     let lossy = LossyOptions {
-        block_depth: 2,
         offset_adu: 90.0,
         gain_e_per_adu: 0.46,
         ..LossyOptions::default()
@@ -459,11 +447,11 @@ fn checksum_failures_name_the_damaged_part() {
     let dims = Dims { x: 9, y: 7, z: 5 };
     let input = structured_volume(dims);
     let encoded = compress_u16(&input, dims, Options::default()).unwrap();
-    // The final byte belongs to the last block's CRC. Offset 29 is the
+    // The final byte belongs to the last block's CRC. Offset 25 is the
     // reserved header byte, which no other check inspects.
     for (offset, message) in [
         (encoded.len() - 1, "block checksum mismatch"),
-        (29, "RDL1 header checksum mismatch"),
+        (25, "RDL1 header checksum mismatch"),
     ] {
         let mut damaged = encoded.clone();
         damaged[offset] ^= 0x01;

@@ -1,6 +1,6 @@
 //! Argument validation happens before file I/O or pool initialization.
 use clap::{Args, Parser, Subcommand};
-use radelta_native::{LossyOptions, Options, DEFAULT_STREAM_MEMORY_MIB};
+use radelta_native::{LossyOptions, DEFAULT_STREAM_MEMORY_MIB};
 use std::path::PathBuf;
 
 #[derive(Parser, Debug)]
@@ -123,8 +123,6 @@ pub struct EncodeArgs {
     #[command(flatten)]
     pub paths: Paths,
     #[command(flatten)]
-    pub codec: CodecArgs,
-    #[command(flatten)]
     pub layout: LayoutArgs,
     #[command(flatten)]
     pub memory: MemoryArgs,
@@ -157,8 +155,6 @@ pub struct DecodeArgs {
 pub struct BenchmarkArgs {
     /// TIFF dataset; loaded fully into memory before timing
     pub input: PathBuf,
-    #[command(flatten)]
-    pub codec: CodecArgs,
     #[command(flatten)]
     pub layout: LayoutArgs,
     /// Measured repetitions after one warm-up; report the median
@@ -207,22 +203,6 @@ pub struct LayoutArgs {
 }
 
 #[derive(Args, Debug)]
-pub struct CodecArgs {
-    /// Z planes per independent codec block
-    #[arg(long, default_value = "4", value_parser = clap::value_parser!(u32).range(1..), value_name = "N")]
-    #[arg(help_heading = "Codec options")]
-    pub block_depth: u32,
-}
-
-impl CodecArgs {
-    pub fn options(&self) -> Options {
-        Options {
-            block_depth: self.block_depth,
-        }
-    }
-}
-
-#[derive(Args, Debug)]
 pub struct Calibration {
     /// Camera offset in ADU (finite; may be negative)
     #[arg(long, value_parser = finite_f64, allow_hyphen_values = true, value_name = "O")]
@@ -243,10 +223,8 @@ pub struct Calibration {
 }
 
 impl Calibration {
-    pub fn options(&self, codec: &CodecArgs) -> LossyOptions {
-        let o = codec.options();
+    pub fn options(&self) -> LossyOptions {
         LossyOptions {
-            block_depth: o.block_depth,
             offset_adu: self.offset_adu,
             gain_e_per_adu: self
                 .gain_e_per_adu

@@ -39,6 +39,20 @@ class NativeCase(unittest.TestCase):
 
 
 class CodecTests(NativeCase):
+    def test_unknown_codec_parameters_are_rejected(self):
+        with self.assertRaises(ValueError):
+            RadeltaCodec(block_depth=4)
+        config = RadeltaCodec().to_dict()
+        self.assertNotIn("block_depth", config["configuration"])
+        config["configuration"]["block_depth"] = 4
+        with self.assertRaises(ValueError):
+            RadeltaCodec.from_dict(config)
+        old = RadeltaNumcodec((3, 4, 5)).get_config()
+        old.pop("id")
+        old["block_depth"] = 4
+        with self.assertRaises(ValueError):
+            RadeltaNumcodec.from_config(old)
+
     def test_uint8_chunks_arrays_pyramids_and_lossy_saturation(self):
         data = np.arange(512, dtype=np.uint16).astype(np.uint8).reshape(2, 16, 16)
         for lossy in (False, True):

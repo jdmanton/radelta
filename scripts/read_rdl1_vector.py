@@ -62,39 +62,37 @@ def decode(states, stack, tables, contexts):
     assert not stack and states == [1 << 23] * 4
 
 
-def neighbours(q, width, height, depth, alphabet):
+def neighbours(q, width, height, alphabet):
     # The caller appends each decoded q before requesting the next context.
-    for z in range(depth):
-        for y in range(height):
-            for x in range(width):
-                if x == 0:
-                    yield 4 * alphabet
-                elif y == 0:
-                    yield 3 * alphabet + q[-1]
-                else:
-                    pair = q[-1] + q[-width]
-                    yield pair + (q[-width * height] if z else pair // 2)
+    for y in range(height):
+        for x in range(width):
+            if x == 0:
+                yield 3 * alphabet - 1
+            elif y == 0:
+                yield 2 * alphabet - 1 + q[-1]
+            else:
+                yield q[-1] + q[-width]
 
 
 def volume(data):
     source = BytesIO(data)
     header = read(source, "4sHH")
     assert header == (b"RDL1", 1, 0)
-    width, height, planes, step = read(source, "4I")
+    width, height, planes = read(source, "3I")
     qmax, rmax, lanes, reserved = read(source, "HHBB")
     assert (rmax, lanes, reserved) == (2 * qmax, 4, 0)
-    qsize, rsize, blocks = read(source, "3I")
+    qsize, rsize = read(source, "2I")
     alphabet = qmax + 1
-    qt = model(source.read(qsize), 4 * alphabet + 1, alphabet)
+    qt = model(source.read(qsize), 3 * alphabet, alphabet)
     rt = model(source.read(rsize), alphabet, rmax + 1)
     end = source.tell()
     checksum, = read(source, "I")
     assert checksum == crc32(data[:6] + data[8:end])
     pixels = []
-    for j in range(blocks):
+    for j in range(planes):
         start = source.tell()
-        z, depth, nq, nr = read(source, "4I")
-        assert z == j * step and depth == min(step, planes - z)
+        z, nq, nr = read(source, "3I")
+        assert z == j
         assert nq != 0xffffffff
         qs, rs = read(source, "4I"), read(source, "4I")
         qb, rb = source.read(nq), source.read(nr)
@@ -102,7 +100,7 @@ def volume(data):
         checksum, = read(source, "I")
         assert checksum == crc32(data[start:end])
         q = []
-        for symbol in decode(qs, qb, qt, neighbours(q, width, height, depth, alphabet)):
+        for symbol in decode(qs, qb, qt, neighbours(q, width, height, alphabet)):
             q.append(symbol)
         for i, remainder in enumerate(decode(rs, rb, rt, q)):
             pixels.append(q[i] ** 2 + remainder)

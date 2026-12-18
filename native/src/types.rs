@@ -5,9 +5,6 @@ use std::fmt;
 #[doc(hidden)]
 pub const DEFAULT_STREAM_MEMORY_MIB: usize = 2048;
 
-#[doc(hidden)]
-pub const DEFAULT_BLOCK_DEPTH: usize = 4;
-
 #[derive(Debug, Clone)]
 pub struct RadeltaError(pub String);
 
@@ -22,26 +19,11 @@ impl std::error::Error for RadeltaError {}
 /// Result type returned by the safe Rust codec API.
 pub type Result<T> = std::result::Result<T, RadeltaError>;
 
-pub(crate) fn resolve_block_depth(depth: u32) -> usize {
-    if depth == 0 {
-        DEFAULT_BLOCK_DEPTH
-    } else {
-        depth as usize
-    }
-}
-
-#[derive(Debug, Clone, Copy)]
+/// Lossless encoding has no tunable parameters. Use Options::default().
+#[derive(Debug, Clone, Copy, Default)]
 #[repr(C)]
 pub struct Options {
-    pub block_depth: u32,
-}
-
-impl Default for Options {
-    fn default() -> Self {
-        Self {
-            block_depth: DEFAULT_BLOCK_DEPTH as u32,
-        }
-    }
+    pub(crate) reserved: u32,
 }
 
 /// Options for the camera-calibrated lossy mode.
@@ -54,7 +36,6 @@ impl Default for Options {
 #[derive(Debug, Clone, Copy)]
 #[repr(C)]
 pub struct LossyOptions {
-    pub block_depth: u32,
     pub offset_adu: f64,
     pub gain_e_per_adu: f64,
     pub noise_step: f64,
@@ -63,7 +44,6 @@ pub struct LossyOptions {
 impl Default for LossyOptions {
     fn default() -> Self {
         Self {
-            block_depth: DEFAULT_BLOCK_DEPTH as u32,
             offset_adu: 0.0,
             gain_e_per_adu: 1.0,
             noise_step: 2.0,
@@ -180,11 +160,7 @@ impl Dims5 {
 /// encoded output. The pipelined writer applies this base heuristic to each
 /// share of its bounded working set; this is not a hard process-RSS limit.
 #[doc(hidden)]
-pub fn choose_stream_chunk_depth(
-    dims: Dims5,
-    memory_mib: usize,
-    block_depth: usize,
-) -> Result<usize> {
+pub fn choose_stream_chunk_depth(dims: Dims5, memory_mib: usize) -> Result<usize> {
     dims.validate()?;
     let plane_bytes = dims
         .x
@@ -195,12 +171,7 @@ pub fn choose_stream_chunk_depth(
         .checked_mul(1024usize * 1024usize)
         .ok_or_else(|| RadeltaError("memory budget overflow".into()))?;
     let raw_budget = (working / 4).max(plane_bytes);
-    let mut z = (raw_budget / plane_bytes).max(1).min(dims.z);
-    if z > block_depth && block_depth > 0 {
-        z = (z / block_depth) * block_depth;
-        z = z.max(block_depth).min(dims.z);
-    }
-    Ok(z.max(1))
+    Ok((raw_budget / plane_bytes).min(dims.z))
 }
 
 #[derive(Debug, Clone)]
@@ -236,31 +207,7 @@ pub struct CompressionStats {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::codec::test_support::structured_volume;
     use crate::codec::{compress_lossy_u16, compress_u16};
-
-    #[test]
-    fn rust_default_uses_fast_decode_settings() {
-        let defaults = Options::default();
-        assert_eq!(defaults.block_depth, 4);
-
-        let lossy_defaults = LossyOptions::default();
-        assert_eq!(lossy_defaults.block_depth, 4);
-    }
-
-    #[test]
-    fn zero_block_depth_uses_documented_default() {
-        let dims = Dims { x: 11, y: 7, z: 4 };
-        let input = structured_volume(dims);
-        let zero = Options { block_depth: 0 };
-        let explicit = Options {
-            block_depth: DEFAULT_BLOCK_DEPTH as u32,
-        };
-        assert_eq!(
-            compress_u16(&input, dims, zero).unwrap(),
-            compress_u16(&input, dims, explicit).unwrap()
-        );
-    }
 
     #[test]
     fn zero_sized_dimensions_are_rejected() {
@@ -305,7 +252,7 @@ mod tests {
     }
 
     #[test]
-    fn stream_chunk_depth_respects_memory_budget_and_block_alignment() {
+    fn stream_chunk_depth_respects_memory_budget() {
         let dims = Dims5 {
             x: 100,
             y: 100,
@@ -313,9 +260,8 @@ mod tests {
             c: 1,
             t: 1,
         };
-        assert_eq!(choose_stream_chunk_depth(dims, 1, 8).unwrap(), 8);
-        // Even when the memory budget could hold the full 100-plane volume,
-        // streaming chunks are rounded down to a whole codec block (8 planes).
-        assert_eq!(choose_stream_chunk_depth(dims, 100, 8).unwrap(), 96);
+        assert_eq!(choose_stream_chunk_depth(dims, 1).unwrap(), 13);
+        assert_eq!(choose_stream_chunk_depth(dims, 100).unwrap(), 100);
+        assert_eq!(choose_stream_chunk_depth(dims, 0).unwrap(), 1);
     }
 }

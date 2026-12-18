@@ -359,23 +359,23 @@ public final class FijiHdf5Test {
     }
 
     /**
-     * The stored chunk shape and all 15 filter parameters must match what the
+     * The stored chunk shape and all 14 filter parameters must match what the
      * SDK filter's set_local derives. Wrong geometry still round-trips, so
      * pixel checks alone cannot catch it; it would only hurt compression.
      */
     private static void checkFilterParameters(File file, Case k) {
         long[] chunks = expectedChunks(k);
         int rank = chunks.length;
-        int[] want = new int[15];
-        want[0] = 1; want[1] = k.lossy ? 1 : 0; want[2] = 4;
+        int[] want = new int[14];
+        want[0] = 1; want[1] = k.lossy ? 1 : 0;
         double[] values = {k.lossy ? OFFSET : 0.0, k.lossy ? GAIN : 1.0, k.lossy ? NOISE : 2.0};
         for (int i = 0; i < 3; ++i) {
             long bits = Double.doubleToRawLongBits(values[i]);
-            want[3 + 2 * i] = (int) bits;
-            want[4 + 2 * i] = (int) (bits >>> 32);
+            want[2 + 2 * i] = (int) bits;
+            want[3 + 2 * i] = (int) (bits >>> 32);
         }
-        for (int i = 0; i < 5; ++i) want[9 + i] = i < rank ? (int) chunks[rank - 1 - i] : 1;
-        want[14] = 0;
+        for (int i = 0; i < 5; ++i) want[8 + i] = i < rank ? (int) chunks[rank - 1 - i] : 1;
+        want[13] = 0;
         long fileId = H5.H5Fopen(file.getPath(), HDF5Constants.H5F_ACC_RDONLY, HDF5Constants.H5P_DEFAULT);
         try {
             long dataset = H5.H5Dopen(fileId, k.dataset, HDF5Constants.H5P_DEFAULT);
@@ -386,12 +386,12 @@ public final class FijiHdf5Test {
                     check(H5.H5Pget_chunk(dcpl, rank, stored) == rank && Arrays.equals(stored, chunks),
                         k.name + ": chunk shape " + Arrays.toString(stored) + ", expected " + Arrays.toString(chunks));
                     check(H5.H5Pget_nfilters(dcpl) == 1, k.name + ": Radelta must be the only filter");
-                    int[] flags = new int[1], config = new int[1], params = new int[15];
+                    int[] flags = new int[1], config = new int[1], params = new int[14];
                     long[] count = {params.length};
                     String[] name = new String[1];
                     check(H5.H5Pget_filter(dcpl, 0, flags, count, params, 256, name, config) == 65024,
                         k.name + ": first filter is not Radelta");
-                    check(count[0] == 15 && Arrays.equals(params, want),
+                    check(count[0] == 14 && Arrays.equals(params, want),
                         k.name + ": filter parameters " + Arrays.toString(params) + ", expected " + Arrays.toString(want));
                     check((flags[0] & HDF5Constants.H5Z_FLAG_OPTIONAL) == 0, k.name + ": filter must be mandatory");
                 } finally {

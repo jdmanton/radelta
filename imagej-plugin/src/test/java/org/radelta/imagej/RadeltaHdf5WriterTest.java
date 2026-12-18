@@ -45,17 +45,17 @@ public class RadeltaHdf5WriterTest {
     public void filterParametersDescribeTheChunkAndCalibration() {
         RadeltaHdf5Writer.Settings lossy = RadeltaHdf5Writer.Settings.lossy(100.0, 0.46, 2.0);
         int[] p = RadeltaHdf5Writer.filterParameters(lossy, new long[] {2, 1, 3, 7, 9});
-        assertEquals(15, p.length);
-        assertArrayEquals(new int[] {1, 1, 4}, java.util.Arrays.copyOf(p, 3));
-        long noise = (p[7] & 0xffffffffL) | ((long) p[8] << 32);
+        assertEquals(14, p.length);
+        assertArrayEquals(new int[] {1, 1}, java.util.Arrays.copyOf(p, 2));
+        long noise = (p[6] & 0xffffffffL) | ((long) p[7] << 32);
         assertEquals(2.0, Double.longBitsToDouble(noise), 0.0);
-        long gain = (p[5] & 0xffffffffL) | ((long) p[6] << 32);
+        long gain = (p[4] & 0xffffffffL) | ((long) p[5] << 32);
         assertEquals(0.46, Double.longBitsToDouble(gain), 0.0);
         // Chunk extents X,Y,Z,C,T, then little-endian.
-        assertArrayEquals(new int[] {9, 7, 3, 1, 2, 0}, java.util.Arrays.copyOfRange(p, 9, 15));
+        assertArrayEquals(new int[] {9, 7, 3, 1, 2, 0}, java.util.Arrays.copyOfRange(p, 8, 14));
         int[] plane = RadeltaHdf5Writer.filterParameters(RadeltaHdf5Writer.Settings.lossless(), new long[] {13, 17});
         assertEquals(0, plane[1]);
-        assertArrayEquals(new int[] {17, 13, 1, 1, 1, 0}, java.util.Arrays.copyOfRange(plane, 9, 15));
+        assertArrayEquals(new int[] {17, 13, 1, 1, 1, 0}, java.util.Arrays.copyOfRange(plane, 8, 14));
     }
 
     @Test

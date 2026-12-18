@@ -572,11 +572,8 @@ mod tests {
                 .map(|i| ((i * 31) % 50000) as u16)
                 .collect();
             // Multiple codec blocks are needed to exercise nested Rayon work.
-            let options = Options { block_depth: 1 };
-            let lossy_options = LossyOptions {
-                block_depth: 1,
-                ..LossyOptions::default()
-            };
+            let options = Options::default();
+            let lossy_options = LossyOptions::default();
             for lossy in [false, true] {
                 for kind in 0..3 {
                     let dims = if kind == 0 {

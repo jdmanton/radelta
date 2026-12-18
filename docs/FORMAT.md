@@ -35,20 +35,20 @@ The integer square root is computed exactly; floating-point rounding is not invo
 
 ## Predicting q
 
-Let `L`, `U`, and `Z` be the previously decoded `q` values immediately to the left,
-above, and in the previous local Z plane. The mean predictor uses
+Each XY plane has its own prediction history. Let `A = q_max + 1` for the
+whole volume or streaming chunk. Each q model has exactly `3*A` contexts.
+For zero-based coordinates, apply these rules in order.
 
-```text
-context = L + U + Z
-```
+| Position | Context | Range |
+| --- | --- | --- |
+| First column, including the top left | `3*A - 1` | one context |
+| Rest of first row | `2*A - 1 + L` | `2*A - 1` through `3*A - 2` |
+| Interior | `L + U` | `0` through `2*A - 2` |
 
-Using the sum retains the one-third increments of the mean without
-floating-point arithmetic. On the first local Z plane, use
-`Z = floor((L + U) / 2)` so upper neighbours remain useful at block boundaries.
-
-Let `q_alphabet = q_max + 1` and `B = 3 * q_alphabet`. At `x=0`, use context `B + q_alphabet`.
-Otherwise at `y=0`, use `B + L`. The q model has `B + q_alphabet + 1`
-contexts. Prediction never reads across a block boundary.
+`L` and `U` are the previously decoded q values to the left and above.
+Add them in a type wide enough to hold 510. No division or rounding is needed.
+The model is shared across planes, but decoding a plane requires no pixels
+from any other plane.
 
 ## Coding r
 
@@ -80,20 +80,19 @@ LANES  = 4
 RANS_L = 1 << 23
 ```
 
-Independent Z blocks have independent rANS states and byte stacks, allowing block-level parallelism.
+Each plane is one block with its own states and byte stacks.
 
 ### Implementing the rANS streams
 
 The q and r streams each have four independent states and **one byte stack
 shared by their four lanes**. RDLQ uses only q. In each block, number the
-voxels from zero in Z,Y,X order with X fastest. Voxel `i` uses lane `i % 4`
-in both streams. Continue the index across rows and planes. Restart at each
-block. Even an identity operation such as r for q=0 occupies its lane position.
+voxels from zero in Y,X order with X fastest. Voxel `i` uses lane `i % 4`
+in both streams. Continue the index across rows. Restart at each plane. Even an identity operation such as r for q=0 occupies its lane position.
 
 Use the frequencies stored in the model. Each nonempty row sums to 512.
 A symbol of frequency `f` occupies slots `[c, c + f)`, where `c` is the sum
 of frequencies of all smaller symbols in the same context. In RDL1 the r
-model has `q_alphabet` contexts and `2 * q_max + 1` symbols per context.
+model has `A` contexts and `2 * q_max + 1` symbols per context.
 
 For encoding, initialize each lane to `RANS_L` and visit voxels in reverse
 order. Look up the context using the original q values. For the selected
@@ -143,24 +142,21 @@ Header:
 | version | `u16` |
 | flags | `u16` |
 | X, Y, Z | `3 * u32` |
-| block depth | `u32` |
 | q maximum | `u16` |
 | r maximum | `u16` |
 | rANS lanes | `u8` |
 | reserved | `u8` |
 | q-model length | `u32` |
 | r-model length | `u32` |
-| number of blocks | `u32` |
 | q model | variable |
 | r model | variable |
 | header CRC-32 | `u32` |
 
-Each block stores:
+Exactly Z plane records follow, in increasing zero-based Z order. Reject a record whose plane index differs from its position. Each record stores the following fields.
 
 | Field | Type |
 | --- | --- |
 | starting Z | `u32` |
-| depth | `u32` |
 | q byte-stack length | `u32` |
 | r byte-stack length | `u32` |
 | four q rANS states | `4 * u32` |
@@ -171,8 +167,8 @@ Each block stores:
 
 ### Raw block fallback
 
-The encoder compares each complete compressed record (52 bytes of framing plus
-its q/r byte stacks) with a raw record (20 bytes of framing plus two bytes per
+The encoder compares each complete compressed record (48 bytes of framing plus
+its q/r byte stacks) with a raw record (16 bytes of framing plus two bytes per
 pixel). Ties use raw. If the selected records plus their shared probability
 models are no smaller than an entirely raw volume, all blocks are stored raw
 and both model lengths are zero. This includes the model overhead when deciding
@@ -185,10 +181,9 @@ Compressed records have the layout above. A raw record uses the following layout
 | Field | Type |
 | --- | --- |
 | starting Z | `u32` |
-| depth | `u32` |
 | raw marker (`0xffffffff`) | `u32` |
-| raw byte length (`X * Y * depth * 2`) | `u32` |
-| original pixels in ZYX order | little-endian `uint16` bytes |
+| raw byte length (`X * Y * 2`) | `u32` |
+| original pixels in YX order | little-endian `uint16` bytes |
 | block CRC-32 | `u32` |
 
 There are no rANS states in a raw record. Its marker occupies the q-stack
@@ -237,13 +232,18 @@ ADU       = round(offset_adu + electrons / gain_e_per_adu)
 
 with the result clamped to `uint16`.
 
-The RDLQ header stores the XYZ dimensions, block/coder parameters, camera offset, gain, noise step, q model, and block count, followed by a header CRC-32. Each block contains its Z position/depth, four q rANS states, and q byte stack, followed by a block CRC-32. Both checksums follow the RDL1 rules above.
+The RDLQ header follows RDL1 through the reserved byte at offset 25,
+with magic `RDLQ` and a zero word in place of the r maximum. Then write
+offset, gain and noise step as three `f64` values, q-model length as `u32`,
+the q model and header CRC-32. Each of the Z compressed plane records stores
+the plane index and q-stack length as two `u32` values, four `u32` q states,
+the q stack and a CRC-32. Both checksums follow the RDL1 rules above.
 
 RDLQ version `1` also supports raw records. These store the already quantized
 `q` values as one byte per pixel, retaining exactly the same calibrated lossy
-reconstruction. Their layout is starting Z, depth, `0xffffffff`, raw byte
-length (`X * Y * depth`), raw q bytes, and CRC-32. Compressed records occupy
-32 framing bytes plus the q stack; raw records occupy 20 framing bytes plus
+reconstruction. Their layout is plane index, `0xffffffff`, raw byte
+length (`X * Y`), raw q bytes, and CRC-32. Compressed records occupy
+28 framing bytes plus the q stack. Raw records occupy 16 framing bytes plus
 the q bytes. Selection and model omission rules match RDL1. Readers
 reject raw q symbols above the header's q maximum.
 
@@ -321,11 +321,11 @@ are omitted.
 
 Model bounds, index uniqueness, positive frequencies, and row totals are
 validated when reading the model. All six container types use format version
-`1`. The predictor is fixed to Mean. In RDL1 and RDLQ the reserved byte
-occupies offset 29. The RDL1 q-model length and RDLQ camera offset both
-start at offset 30. Multidimensional and streaming containers embed version 1
+`1`. In RDL1 and RDLQ the reserved byte
+occupies offset 25. The RDL1 q-model length and RDLQ camera offset both
+start at offset 26. Multidimensional and streaming containers embed version 1
 volumes. The version number alone cannot distinguish incompatible experimental
-files that stored a context selector or probability precision.
+files with different prediction rules or record layouts.
 
 ## Opaque metadata (all containers)
 

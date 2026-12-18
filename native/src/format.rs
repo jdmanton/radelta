@@ -28,7 +28,7 @@ pub(crate) const LOSSY_VERSION: u16 = 1;
 // Format version 1 supports both entropy-coded and raw block records.
 pub(crate) const RAW_BLOCK_MARKER: u32 = u32::MAX;
 
-pub(crate) const RAW_RECORD_BYTES: usize = 20;
+pub(crate) const RAW_RECORD_BYTES: usize = 16;
 
 pub(crate) fn append_raw_u16(out: &mut Vec<u8>, pixels: &[u16]) {
     #[cfg(target_endian = "little")]

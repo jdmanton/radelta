@@ -17,6 +17,12 @@ if PLUGIN:
 
 
 class FilterTests(unittest.TestCase):
+    def test_plane_filter_parameters(self):
+        self.assertEqual(len(filter_options()), 8)
+        self.assertEqual(filter_options(lossy=True)[:2], (1, 1))
+        with self.assertRaises(TypeError):
+            filter_options(block_depth=4)
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
@@ -53,7 +59,7 @@ class FilterTests(unittest.TestCase):
                 dcpl = ds.id.get_create_plist()
                 self.assertEqual(dcpl.get_chunk(), (1, 7, 9))
                 self.assertEqual(dcpl.get_nfilters(), 1)
-                self.assertEqual(dcpl.get_filter(0)[2][15], 1)
+                self.assertEqual(dcpl.get_filter(0)[2][14], 1)
                 ds.id.flush()
                 mask, payload = ds.id.read_direct_chunk((0, 0, 0))
                 self.assertEqual(mask, 0)
@@ -133,8 +139,7 @@ class FilterTests(unittest.TestCase):
             for dtype in (np.float32, np.int16, np.uint32):
                 with self.assertRaises(ValueError):
                     create_dataset(f, "bad", shape=(10, 10), dtype=dtype)
-            for opts in ({"block_depth": -1},
-                         {"lossy": True, "gain_e_per_adu": 0}, {"noise_step": float("nan")}):
+            for opts in ({"lossy": True, "gain_e_per_adu": 0}, {"noise_step": float("nan")}):
                 with self.assertRaises(ValueError):
                     create_dataset(f, "bad", shape=(10, 10), **opts)
             for dtype in (np.int16, np.float32, np.uint32):
@@ -143,7 +148,7 @@ class FilterTests(unittest.TestCase):
                                      chunks=(5, 5), compression=FILTER_ID)
             with self.assertRaises(ValueError):
                 f.create_dataset("bad", shape=(10, 10), dtype="u2", chunks=(5, 5),
-                                 compression=FILTER_ID, compression_opts=(99,)*9)
+                                 compression=FILTER_ID, compression_opts=(99,)*8)
             with self.assertRaises(ValueError):
                 f.create_dataset("bad", shape=(10, 10), dtype="u2", chunks=(5, 5),
                                  compression=FILTER_ID, shuffle=True)
@@ -224,9 +229,8 @@ class FilterTests(unittest.TestCase):
         c = default_chunks((10, 8, 200, 20000, 20000))
         self.assertEqual(c[:2], (1, 1))
         self.assertLessEqual(np.prod(c)*2, 8*1024**2)
-        for opts in ({"gain_e_per_adu": -1}, {"block_depth": 2**32}):
-            with self.assertRaises(ValueError):
-                filter_options(**opts)
+        with self.assertRaises(ValueError):
+            filter_options(gain_e_per_adu=-1)
 
 
 if __name__ == "__main__":

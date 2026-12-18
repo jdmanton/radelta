@@ -49,7 +49,7 @@ pub(super) fn run_command(command: args::Command) -> Result<(), String> {
             encode_lossless(
                 &input,
                 &output,
-                args.codec.options(),
+                radelta_native::Options::default(),
                 dataset(args.layout, args.memory.memory_mib, args.stream),
                 verify,
             )
@@ -62,7 +62,7 @@ pub(super) fn run_command(command: args::Command) -> Result<(), String> {
             })
         }
         EncodeLossy(args) => {
-            let opts = args.calibration.options(&args.encode.codec);
+            let opts = args.calibration.options();
             let args = args.encode;
             let (input, output) = args.paths.resolve("lossy.rdlt");
             prepare_conversion(&input, &output)?;
@@ -93,13 +93,13 @@ pub(super) fn run_command(command: args::Command) -> Result<(), String> {
         }
         Benchmark(args) => benchmark(
             &args.input,
-            args.codec.options(),
+            radelta_native::Options::default(),
             dataset(args.layout, DEFAULT_STREAM_MEMORY_MIB, false),
             args.repeats,
         )
         .map_err(|e| format!("cannot benchmark '{}': {e}", args.input.display())),
         BenchmarkLossy(args) => {
-            let opts = args.calibration.options(&args.benchmark.codec);
+            let opts = args.calibration.options();
             let args = args.benchmark;
             benchmark_lossy(
                 &args.input,

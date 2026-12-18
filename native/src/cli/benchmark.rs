@@ -41,7 +41,7 @@ pub(super) fn benchmark(
     let dims = layout.dims;
     let raw_bytes = data.len() * inspect_streaming_dataset(path, &ds)?.sample_bytes;
     report!("Input:           {}", path.display());
-    report!("Codec options:   {opts:?}");
+    report!("Prediction:      XY (left + up)");
     report!(
         "Timing:          median of {repeats} runs after warm-up, {} workers",
         rayon::current_num_threads()
@@ -118,7 +118,7 @@ pub(super) fn benchmark_lossy(
     let dims = layout.dims;
     let raw_bytes = data.len() * inspect_streaming_dataset(path, &ds)?.sample_bytes;
     report!("Input:           {}", path.display());
-    report!("Codec options:   {opts:?}");
+    report!("Prediction:      XY (left + up)");
     report!(
         "Timing:          median of {repeats} runs after warm-up, {} workers",
         rayon::current_num_threads()

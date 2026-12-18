@@ -110,7 +110,7 @@ with h5py.File("image.h5", "r") as f:
 To create a calibrated-lossy dataset, add `lossy=True, offset_adu=100,
 gain_e_per_adu=0.46, noise_step=2` to `create_dataset`. Gain is electrons/ADU.
 The filter parameters and readable dataset attributes store the calibration.
-Block depth defaults to 4. rANS precision is fixed at 9 bits.
+Each XY plane forms one record. rANS precision is fixed at 9 bits.
 
 To append timepoints:
 
@@ -283,29 +283,28 @@ files widely. Build with `-DRADELTA_HDF5_FILTER_ID=NNNNN` to use a different pri
 ID, and use that same ID in Python (`filter_id=NNNNN`, or CLI `--filter-id`).
 The ID is stored in each file and cannot be changed merely by rebuilding readers.
 
-Creation parameters are nine uint32 words:
+Creation parameters are eight uint32 words:
 
 | Index | Meaning |
 | --- | --- |
 | 0 | Parameter schema version, 1 |
 | 1 | Mode: 0 lossless, 1 calibrated lossy |
-| 2 | Block depth |
-| 3–4 | Offset, IEEE-754 binary64 bits, low word first |
-| 5–6 | Gain in electrons/ADU, same encoding |
-| 7–8 | Noise step, same encoding |
+| 2–3 | Offset, IEEE-754 binary64 bits, low word first |
+| 4–5 | Gain in electrons/ADU, same encoding |
+| 6–7 | Noise step, same encoding |
 
 Zero parameters select lossless defaults. `set_local` appends X,Y,Z,C,T chunk
-extents (indices 9–13, omitted axes become one) and byte order (14: 0 little,
+extents (indices 8–12, omitted axes become one) and byte order (13: 0 little,
 1 big). These local parameters are derived from the dataset, not supplied chunk
 geometry. The embedded build used by Fiji has no `set_local` callback, since it
 makes no HDF5 calls: it encodes only datasets created with the complete local
-parameters (15 words for uint16 or 16 for uint8), as the ImageJ plugin and
+parameters (14 words for uint16 or 15 for uint8), as the ImageJ plugin and
 Python `create_dataset` helper do, and fails writes otherwise. Python wheels use this embedded build; use the helper to create
 mandatory-filter datasets rather than passing incomplete parameters to h5py
 directly. Each chunk uses the
 checksummed Radelta lossless or calibrated-lossy stream format.
 
-For uint8 datasets, index 15 stores sample width `1`; uint16 datasets use 15
+For uint8 datasets, index 14 stores sample width `1`; uint16 datasets use 14
 words and a two-byte sample width. The filter widens byte samples for encoding
 and restores the dataset dtype on decoding. Lossy uint8 reconstructions are
 saturated at 255.

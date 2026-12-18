@@ -14,6 +14,12 @@ from radelta._native import U8, library, pixel_pointer
 
 
 class ArrayTests(unittest.TestCase):
+    def test_block_depth_is_fixed(self):
+        image = np.arange(5 * 7 * 9, dtype=np.uint16).reshape(5, 7, 9)
+        with self.assertRaises(TypeError):
+            radelta.compress(image, block_depth=4)
+        np.testing.assert_array_equal(radelta.decompress(radelta.compress(image)), image)
+
     def test_uint8_arrays_streaming_and_lossy_saturation(self):
         # Include every byte, unusual axes and negative strides.
         image = np.arange(512, dtype=np.uint16).astype(np.uint8).reshape(2, 2, 2, 8, 8)
@@ -107,7 +113,7 @@ class ArrayTests(unittest.TestCase):
             radelta.compress(image, scale_bits=9)
         for data, options in ((image.astype(np.float32), {}), (image, {"axes": "qq"}),
                               (image, {"axes": ""}), (image, {"axes": 12}),
-                              (image, {"block_depth": -1}), (image, {"gain_e_per_adu": 0})):
+                              (image, {"gain_e_per_adu": 0})):
             with self.subTest(options=options), self.assertRaises(ValueError):
                 radelta.compress(data, **options)
         encoded = radelta.compress(image)

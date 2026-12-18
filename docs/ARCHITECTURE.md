@@ -56,9 +56,9 @@ The multidimensional and file APIs compose these independent volume streams.
 
 ## Pixel codec
 
-Each channel/timepoint volume is independent, and each volume contains
-independent Z blocks. Spatial prediction stays within a block and never crosses
-a channel or timepoint boundary. The default block depth is four Z planes.
+Each channel/timepoint volume contains one record per XY plane. The encoder
+shares models within a volume or streaming chunk. Spatial prediction and
+entropy coding restart on each plane.
 
 Lossless encoding splits each value into `q = floor(sqrt(x))` and
 `r = x - q*q`. A shared, immutable 65,536-entry lookup table supplies the exact
@@ -66,7 +66,7 @@ integer square root. Calibrated lossy encoding instead quantises
 `2*sqrt(max((ADU-offset)*gain, 0))` using the supplied noise step. Decoding uses
 the stored calibration to reconstruct the signal.
 
-The mean predictor models `q` from the exact sum of causal neighbours.
+Interior pixels use the sum of the left and upper q values as their context.
 Lossless remainders are conditioned on `q`. Integer histograms are combined
 across blocks to train static probability models for the volume or streaming chunk.
 
@@ -97,8 +97,11 @@ CPUs.
 Preprocessing partitions large arrays into tasks with a minimum grain of
 65,536 voxels. Large lossless inputs can compute square-root symbols and their
 maximum in one pass. Histogram work uses up to four batches per worker, bounded
-by block count and a 64 MiB target for private histogram tables. Large models
-use one table per worker, and a single worker uses one batch.
+by block count and a 64 MiB target for private histogram tables. The memory
+target allows at least one table per worker. A separate cap limits the batch
+count to the number of voxels divided by counters per table, rounded up.
+This avoids repeatedly merging large tables for small planes. A single worker
+uses one batch. Block encoding remains independent of histogram batching.
 
 The file/cache mutex protects file reads and cache bookkeeping. Decoding takes
 place outside it: a reader must not hold this mutex while waiting for Rayon
@@ -167,7 +170,7 @@ tags present in each directory, retaining supported nested and private values.
 A producer reads TIFF planes into reusable buffers while compression jobs run
 in the shared pool. Completed chunks are written in TCZ order through a buffered
 output handle. The planner selects chunk depth and a bounded queue of at most
-eight pending chunks from the memory allowance, block depth and worker count.
+eight pending chunks from the memory allowance and worker count.
 Its working estimate reserves four raw chunk sizes per active slot. If the
 allowance cannot support overlapping slots, encoding processes chunks serially.
 

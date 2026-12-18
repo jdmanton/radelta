@@ -194,7 +194,7 @@ fn pyramids_keep_nested_pixels_metadata_and_follow_their_parent_when_reordered()
     // Corrupt a nested image while recomputing the enclosing metadata CRC.
     let mut bad = metadata.clone();
     let leaf = bad.windows(4).rposition(|w| w == b"RDL1").unwrap();
-    bad[leaf + 29] ^= 1;
+    bad[leaf + 25] ^= 1;
     radelta_native::set_file_metadata(&encoded, &bad).unwrap();
     let check = Command::new(env!("CARGO_BIN_EXE_radelta"))
         .arg("verify")

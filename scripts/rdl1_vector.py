@@ -1,7 +1,7 @@
 """Generate and check a small compressed Radelta v1 test vector using only Python.
 
 Run without arguments to compare with the committed fixture. Use --write to
-regenerate it. This example assumes trusted input and always codes both blocks.
+regenerate it. This example assumes trusted input and always codes all three planes.
 """
 import argparse
 from collections import Counter, defaultdict
@@ -10,7 +10,7 @@ from pathlib import Path
 from struct import pack
 from zlib import crc32
 
-X, Y, Z, DEPTH = 17, 9, 3, 2
+X, Y, Z = 17, 9, 3
 L = 1 << 23
 FIXTURE = Path(__file__).resolve().parents[1] / "native/tests/fixtures/rdl1_rans_v1.rdlt"
 
@@ -26,13 +26,10 @@ def varint(n):
 
 def context(q, i, alphabet):
     if i % X == 0:
-        return 4 * alphabet
-    left = q[i - 1]
-    if (i // X) % Y == 0:
-        return 3 * alphabet + left
-    up = q[i - X]
-    previous = q[i - X * Y] if i >= X * Y else (left + up) // 2
-    return left + up + previous
+        return 3 * alphabet - 1
+    if i < X:
+        return 2 * alphabet - 1 + q[i - 1]
+    return q[i - 1] + q[i - X]
 
 
 def model(streams, contexts, alphabet):
@@ -83,24 +80,23 @@ def vector():
               for i in range(X * Y * Z)]
     alphabet = isqrt(max(pixels)) + 1
     qs, rs = [], []
-    for z in range(0, Z, DEPTH):
-        block = pixels[z * X * Y:(z + DEPTH) * X * Y]
+    for z in range(Z):
+        block = pixels[z * X * Y:(z + 1) * X * Y]
         q = [isqrt(v) for v in block]
         qs.append([(context(q, i, alphabet), s) for i, s in enumerate(q)])
         rs.append([(s, v - s * s) for s, v in zip(q, block)])
 
-    qm, qt = model(qs, 4 * alphabet + 1, alphabet)
+    qm, qt = model(qs, 3 * alphabet, alphabet)
     rm, rt = model(rs, alphabet, 2 * alphabet - 1)
-    data = bytearray(pack("<4sHHIIIIHHBBIII", b"RDL1", 1, 0, X, Y, Z, DEPTH,
-                          alphabet - 1, 2 * (alphabet - 1), 4, 0, len(qm), len(rm), len(qs)))
+    data = bytearray(pack("<4sHHIIIHHBBII", b"RDL1", 1, 0, X, Y, Z,
+                          alphabet - 1, 2 * (alphabet - 1), 4, 0, len(qm), len(rm)))
     data += qm + rm
     data += pack("<I", crc32(data[:6] + data[8:]))
-    for j, (q, r) in enumerate(zip(qs, rs)):
+    for z, (q, r) in enumerate(zip(qs, rs)):
         qstates, qb = encode(q, qt)
         rstates, rb = encode(r, rt)
         assert qb and rb
-        z = j * DEPTH
-        record = pack("<4I", z, min(DEPTH, Z - z), len(qb), len(rb))
+        record = pack("<3I", z, len(qb), len(rb))
         record += qstates + rstates + qb + rb
         data += record + pack("<I", crc32(record))
     return data

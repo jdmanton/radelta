@@ -6,20 +6,18 @@ It works with TIFF stacks, ImageJ/Fiji, Python/NumPy, HDF5 and OME-Zarr, and off
 - **Lossless** (default): every pixel is restored exactly.
 - **Calibrated lossy**: discards detail smaller than the photon shot noise, using your camera's offset and gain, for much smaller files.
 
-## Upgrading to 0.11.0
+## Upgrading to 0.12.0
 
-Radelta now uses four rANS lanes and fixed 9-bit precision (512 probability
-slots per nonempty context). Remove `--scale-bits` from commands and
-`scale_bits` from API calls. Rebuild native callers and plugins together.
+Each XY plane is coded independently using shared volume or chunk models.
+Lossless compression has no tuning parameters. Rebuild all bindings and plugins.
 
-**Files written by 0.10.0 and earlier require their matching reader.**
-The stream, HDF5 parameter and Zarr configuration versions remain at 1
-despite the layout changes. Keep the old reader and matching plugins until
-you have migrated and checked your data.
+**This layout is incompatible with 0.11.0 and earlier.** Stream, HDF5 and
+Zarr configuration versions still read 1. Keep the matching old reader until
+you have exported and checked any existing data.
 
 For a lossless TIFF archive, re-encode the original TIFF if available.
 Otherwise, decode the old archive with its original reader, then run
-`radelta encode restored.tif migrated.rdlt --verify` with 0.11.0.
+`radelta encode restored.tif migrated.rdlt --verify` with 0.12.0.
 Keep the old archive until you have checked the result. For previously
 lossy data, use lossless encoding to avoid a second quantisation step.
 
@@ -204,7 +202,7 @@ Things to know before using lossy mode:
   Signed integers, 32-bit integers and floating-point images are not supported.
   Browser input support is listed separately above.
 - **Dimensions:** up to five (time, channel, Z, Y, X).
-  Neighbouring pixels are only used for prediction within one channel at one timepoint.
+  Neighbouring pixels are only used for prediction within one XY plane.
 - **TIFF input:** multipage stacks, ImageJ/Fiji hyperstacks and single-file OME-TIFF.
   Pages with several samples stored separately are read as channels; interleaved RGB pages are rejected.
   A file from a multi-file OME-TIFF acquisition can be compressed on its own if it holds a complete block of planes, but the files are not combined into one dataset.
@@ -218,8 +216,8 @@ Things to know before using lossy mode:
 For a pixel value `x`, Radelta stores the integer square root `q = ⌊√x⌋` and the remainder `r = x − q²`, so `x = q² + r` exactly.
 This split of the **ra**dical and the **delta** gives Radelta its name.
 Because shot noise grows with `√x`, `q` is smooth and predictable from neighbouring pixels, while `r` is mostly noise.
-`q` is coded using its 3-D neighbourhood, `r` is coded given `q`, and both use static probability tables with interleaved rANS entropy coding.
-Each volume is split into independent blocks of Z-planes, which are compressed in parallel.
+`q` is coded using its left and upper neighbours, `r` is coded given `q`, and both use static probability tables with interleaved rANS entropy coding.
+Each XY plane forms one independent block for parallel coding.
 
 Lossy mode converts each pixel to photoelectrons, `e = max((x − offset) × gain, 0)`, then applies `z = 2√e`.
 For photon-limited data this makes the noise roughly the same at every brightness, so `z` is rounded to multiples of

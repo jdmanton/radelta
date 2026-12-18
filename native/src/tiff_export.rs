@@ -1,7 +1,7 @@
 //! TIFF export borrows planes from owned decoded units. Jobs share the codec
 //! pool; byte credits reserve payloads and an estimate of decoder working space.
 use crate::tiff_metadata::{self, PlaneSource};
-use radelta_native::{Dims5, RadeltaFileHandle, DEFAULT_BLOCK_DEPTH, DEFAULT_FILE_CACHE_BYTES};
+use radelta_native::{Dims5, RadeltaFileHandle, DEFAULT_FILE_CACHE_BYTES};
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{mpsc, Arc};
@@ -54,7 +54,7 @@ impl Plan {
                         coords,
                         last_page: page,
                         bytes,
-                        blocks: info.depth.div_ceil(DEFAULT_BLOCK_DEPTH),
+                        blocks: info.depth,
                     });
                     index.insert(info.key, unit);
                     unit

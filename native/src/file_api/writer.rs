@@ -5,8 +5,7 @@
 
 use crate::{
     choose_stream_chunk_depth, compress_lossy_u16, compress_u16, Dims, Dims5, LossyOptions,
-    Options, DEFAULT_BLOCK_DEPTH, DEFAULT_STREAM_MEMORY_MIB, STREAM_MAGIC_LOSSLESS,
-    STREAM_MAGIC_LOSSY, STREAM_VERSION,
+    Options, DEFAULT_STREAM_MEMORY_MIB, STREAM_MAGIC_LOSSLESS, STREAM_MAGIC_LOSSY, STREAM_VERSION,
 };
 use std::collections::VecDeque;
 use std::fs::File;
@@ -88,10 +87,9 @@ fn wait_chunk(
 fn stream_pipeline_plan(
     d: Dims5,
     memory_mib: usize,
-    block: usize,
     threads: usize,
 ) -> std::result::Result<(usize, usize), String> {
-    let serial = choose_stream_chunk_depth(d, memory_mib, block).map_err(|e| e.to_string())?;
+    let serial = choose_stream_chunk_depth(d, memory_mib).map_err(|e| e.to_string())?;
     let budget = memory_mib
         .checked_mul(1024 * 1024)
         .ok_or("memory budget overflow")?;
@@ -100,21 +98,17 @@ fn stream_pipeline_plan(
             .and_then(|n| n.checked_mul(2))
             .ok_or("plane size overflow")?;
     let threads = threads.max(1);
-    let block = block.max(1);
-    let parallel_units = threads.div_ceil(serial.div_ceil(block)).clamp(1, 8);
+    let parallel_units = threads.div_ceil(serial).clamp(1, 8);
     for pending in (1..=parallel_units).rev() {
-        let depth = choose_stream_chunk_depth(d, memory_mib / pending, block)
+        let depth = choose_stream_chunk_depth(d, memory_mib / pending)
             .map_err(|e| e.to_string())?
-            .min(block.saturating_mul(threads));
+            .min(threads);
         // Parallelize naturally shallow units, rather than subdividing a
         // memory-limited unit into many separately modelled chunks.
-        if pending > 1 && depth < serial.min(block.saturating_mul(threads)) {
+        if pending > 1 && depth < serial.min(threads) {
             continue;
         }
-        if depth < block.min(d.z) && serial >= block.min(d.z) {
-            continue;
-        }
-        if pending > threads.div_ceil(depth.div_ceil(block)) {
+        if pending > threads.div_ceil(depth) {
             continue;
         }
         if d.t * d.c * d.z.div_ceil(depth) < 2 {
@@ -248,29 +242,13 @@ impl RadeltaStreamWriter {
             .x
             .checked_mul(dims.y)
             .ok_or("plane voxel count overflow")?;
-        let block_depth = match mode {
-            WriterMode::Lossless(o) => {
-                if o.block_depth == 0 {
-                    DEFAULT_BLOCK_DEPTH
-                } else {
-                    o.block_depth as usize
-                }
-            }
-            WriterMode::Lossy(o) => {
-                if o.block_depth == 0 {
-                    DEFAULT_BLOCK_DEPTH
-                } else {
-                    o.block_depth as usize
-                }
-            }
-        };
         let memory_mib = if memory_mib == 0 {
             DEFAULT_STREAM_MEMORY_MIB
         } else {
             memory_mib
         };
         let (chunk_z, pending_limit) =
-            stream_pipeline_plan(dims, memory_mib, block_depth, rayon::current_num_threads())?;
+            stream_pipeline_plan(dims, memory_mib, rayon::current_num_threads())?;
         let chunks_per_volume = dims.z.div_ceil(chunk_z);
         let expected_chunks = (dims.t as u64)
             .checked_mul(dims.c as u64)
@@ -784,7 +762,6 @@ mod tests {
             offset_adu: 50.0,
             gain_e_per_adu: 0.5,
             noise_step: 2.0,
-            ..LossyOptions::default()
         };
         {
             let mut writer =
@@ -850,16 +827,16 @@ mod tests {
         ] {
             for memory in [1usize, 8, 64, 2048] {
                 for threads in [1, 4, 32] {
-                    let (depth, pending) = stream_pipeline_plan(d, memory, 4, threads).unwrap();
+                    let (depth, pending) = stream_pipeline_plan(d, memory, threads).unwrap();
                     assert!((1..=d.z).contains(&depth));
                     if pending > 0 {
                         let reserved =
                             (d.x as u64) * (d.y as u64) * 2 * (depth as u64) * 4 * pending as u64;
                         assert!(reserved <= (memory as u64) * 1024 * 1024);
                         assert!(pending <= 8 && pending <= threads);
-                        assert!(depth <= 4 * threads);
+                        assert!(depth <= threads);
                     } else {
-                        assert_eq!(depth, choose_stream_chunk_depth(d, memory, 4).unwrap());
+                        assert_eq!(depth, choose_stream_chunk_depth(d, memory).unwrap());
                     }
                 }
             }

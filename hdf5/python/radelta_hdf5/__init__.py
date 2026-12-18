@@ -54,15 +54,12 @@ if _plugins.is_dir():
 
 
 def filter_options(*, lossy=False, offset_adu=0.0, gain_e_per_adu=1.0,
-                   noise_step=2.0, block_depth=4):
-    block_depth = operator.index(block_depth)
-    if not 0 <= block_depth <= 0xffffffff:
-        raise ValueError("block_depth must fit uint32")
+                   noise_step=2.0):
     values = tuple(float(v) for v in (offset_adu, gain_e_per_adu, noise_step))
     if not all(math.isfinite(v) for v in values) or values[1] <= 0 or values[2] <= 0:
         raise ValueError("Calibration must be finite; gain and noise_step must be positive")
     words = tuple(w for v in values for w in struct.unpack("<II", struct.pack("<d", v)))
-    return (1, int(bool(lossy)), block_depth, *words)
+    return (1, int(bool(lossy)), *words)
 
 
 def default_chunks(shape, target_mib=8):
@@ -130,7 +127,7 @@ def create_dataset(group, name, *, shape=None, data=None, chunks=None,
     if not config & h5py.h5z.FILTER_CONFIG_ENCODE_ENABLED:
         raise RuntimeError("Radelta filter cannot encode")
     # The embedded filter cannot derive geometry through HDF5 callbacks, so
-    # supply 15 parameters (16 for uint8) and make the filter mandatory ourselves. This
+    # supply 14 parameters (15 for uint8) and make the filter mandatory ourselves. This
     # also works with SDK filters, which independently check the geometry.
     dcpl = h5py.h5p.create(h5py.h5p.DATASET_CREATE)
     dcpl.set_chunk(chunks)
@@ -138,7 +135,7 @@ def create_dataset(group, name, *, shape=None, data=None, chunks=None,
     ds = group.create_dataset(name, shape=shape, dtype=dtype, chunks=chunks,
                               maxshape=maxshape, dcpl=dcpl)
     ds.attrs["axes"] = "TCZYX"[-len(shape):]
-    ds.attrs["radelta_version"] = "0.11.0"
+    ds.attrs["radelta_version"] = "0.12.0"
     ds.attrs["radelta_lossy"] = bool(codec.get("lossy", False))
     if codec.get("lossy", False):
         for key, default in (("offset_adu", 0.0), ("gain_e_per_adu", 1.0), ("noise_step", 2.0)):
