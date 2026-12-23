@@ -38,7 +38,7 @@
     "generator": "NumPy uint16 pixels and tifffile with imagecodecs; see README.md"
   },
   "rdl1_rans_v1.rdlt": {
-    "sha256": "96cb277323a65cbdae04656e9b3b3621d1828594dd8130bdb9669342003590f7",
+    "sha256": "927edf7fa6a8cc52d322f740cc90af31f4dbbc982f127346bc59094726ac005f",
     "dims": {
       "x": 17,
       "y": 9,

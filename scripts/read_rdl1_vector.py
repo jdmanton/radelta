@@ -15,34 +15,31 @@ def read(source, fmt):
     return unpack("<" + fmt, source.read(calcsize("<" + fmt)))
 
 
-def number(source):
-    value = 0
-    for shift in range(0, 35, 7):
-        byte, = read(source, "B")
-        value |= (byte & 127) << shift
-        if byte < 128:
-            return value
-    raise ValueError("invalid varint")
-
-
-def model(blob, expected_contexts, expected_alphabet):
+def model(blob, contexts, alphabet):
+    assert blob and len(blob) % 2 == 0
     source = BytesIO(blob)
-    header = read(source, "IHB")
-    assert header == (expected_contexts, expected_alphabet, 0)
     tables = {}
-    ctx = 0
-    for _ in range(number(source)):
-        ctx += number(source)
+    next_context = 0
+    while source.tell() < len(blob):
+        ctx, = read(source, "H")
+        assert next_context <= ctx < contexts
+        next_context = ctx + 1
+        remaining = 512
+        minimum = 0
+        frequencies = {}
+        while remaining:
+            word, = read(source, "H")
+            symbol = word & 511
+            run = (word >> 9) + 1
+            assert minimum <= symbol < alphabet and run <= remaining
+            frequencies[symbol] = frequencies.get(symbol, 0) + run
+            minimum = symbol + (run < 128)
+            remaining -= run
+        # Build a single rANS interval for all runs of each symbol.
         row = []
-        symbol = 0
-        count = number(source)
-        for index in range(count):
-            symbol += number(source)
-            freq = number(source) if index + 1 < count else 512 - len(row)
+        for symbol, freq in frequencies.items():
             row.extend([(symbol, freq, len(row))] * freq)
-        assert len(row) == 512
         tables[ctx] = row
-    assert source.tell() == len(blob)
     return tables
 
 

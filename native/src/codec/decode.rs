@@ -120,17 +120,9 @@ fn parse_lossless_stream(data: &[u8]) -> Result<ParsedLosslessStream<'_>> {
     let (q_model, r_model) = if q_model_blob.is_empty() && r_model_blob.is_empty() {
         (None, None)
     } else {
-        let q_model = StaticModel::deserialize(q_model_blob)?;
-        let r_model = StaticModel::deserialize(r_model_blob)?;
-        if q_model.alphabet != q_alphabet
-            || r_model.contexts != q_alphabet
-            || r_model.alphabet != r_alphabet
-        {
-            return Err(RadeltaError("model/header alphabet mismatch".into()));
-        }
-        if q_model.contexts != q_context_count(q_alphabet) {
-            return Err(RadeltaError("q context-table shape mismatch".into()));
-        }
+        let contexts = q_context_count(q_alphabet);
+        let q_model = StaticModel::deserialize(q_model_blob, contexts, q_alphabet)?;
+        let r_model = StaticModel::deserialize(r_model_blob, q_alphabet, r_alphabet)?;
         (Some(q_model), Some(r_model))
     };
 
@@ -350,10 +342,8 @@ fn parse_lossy_stream(data: &[u8]) -> Result<ParsedLossyStream<'_>> {
     let q_model = if q_model_blob.is_empty() {
         None
     } else {
-        let q_model = StaticModel::deserialize(q_model_blob)?;
-        if q_model.alphabet != q_alphabet || q_model.contexts != q_context_count(q_alphabet) {
-            return Err(RadeltaError("lossy q model/header shape mismatch".into()));
-        }
+        let contexts = q_context_count(q_alphabet);
+        let q_model = StaticModel::deserialize(q_model_blob, contexts, q_alphabet)?;
         Some(q_model)
     };
 

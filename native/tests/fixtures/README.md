@@ -10,7 +10,8 @@ in `src/codec/test_support.rs`.
 `manifest.json` records their dimensions, options and SHA-256 hashes.
 
 `rdl1_rans_v1.rdlt` contains a 17 × 9 × 3 volume in three entropy-coded
-plane records. All three planes use nonempty q and r stacks. The odd
+plane records. Its models use little-endian 16-bit words, including
+repeated symbols for frequencies above 128. All three planes use nonempty q and r stacks. The odd
 row width exercises lane continuity, and 65535 gives q=255 and r=510.
 For zero-based linear pixel index i, select entry `(5*i + i//7 + i//31) % 8`
 from `[0, 1, 2, 3, 4, 7, 8, 65535]`.

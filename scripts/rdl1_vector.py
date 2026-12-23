@@ -15,15 +15,6 @@ L = 1 << 23
 FIXTURE = Path(__file__).resolve().parents[1] / "native/tests/fixtures/rdl1_rans_v1.rdlt"
 
 
-def varint(n):
-    result = bytearray()
-    while n >= 128:
-        result.append(128 | (n & 127))
-        n >>= 7
-    result.append(n)
-    return result
-
-
 def context(q, i, alphabet):
     if i % X == 0:
         return 3 * alphabet - 1
@@ -38,27 +29,27 @@ def model(streams, contexts, alphabet):
         for ctx, symbol in stream:
             counts[ctx][symbol] += 1
 
-    blob = bytearray(pack("<IHB", contexts, alphabet, 0))
-    blob += varint(len(counts))
+    blob = bytearray()
     table = {}
-    last_ctx = 0
     for ctx, row in sorted(counts.items()):
-        blob += varint(ctx - last_ctx) + varint(len(row))
-        last_ctx = ctx
+        assert 0 <= ctx < contexts
+        blob += pack("<H", ctx)
         # Reserve one slot per observed symbol. Partition the remaining slots
         # by cumulative count. Other valid allocations can give different bytes.
         spare = 512 - len(row)
         total = sum(row.values())
-        last_symbol = cumulative = seen = 0
+        cumulative = seen = 0
         for index, (symbol, count) in enumerate(sorted(row.items())):
             seen += count
             end = index + 1 + spare * seen // total
             freq = end - cumulative
             table[ctx, symbol] = cumulative, freq
-            blob += varint(symbol - last_symbol)
-            if index + 1 < len(row):
-                blob += varint(freq)
-            last_symbol, cumulative = symbol, end
+            assert 0 <= symbol < alphabet
+            while freq:
+                run = min(freq, 128)
+                blob += pack("<H", ((run - 1) << 9) | symbol)
+                freq -= run
+            cumulative = end
     return blob, table
 
 

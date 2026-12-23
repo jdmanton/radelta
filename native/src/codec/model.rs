@@ -1,12 +1,10 @@
-//! Static probability models, compact serialization and normalization.
+//! Static probability models, 16-bit serialization and normalization.
 
 use super::{RANS_L, SCALE_BITS, TOTAL};
-use crate::format::{put_u16, put_u32, Reader};
+use crate::format::{put_u16, Reader};
 use crate::types::{RadeltaError, Result};
 
-// Model bounds for uint16 input. These limits are also used
-// while parsing untrusted files so malformed model headers cannot request
-// unbounded allocations before the enclosing stream is validated.
+// Dimensions for both models are derived from the validated q maximum.
 pub(super) const MAX_Q_ALPHABET: usize = 256;
 
 const MAX_R_ALPHABET: usize = 511;
@@ -35,20 +33,19 @@ pub(super) struct StaticModel {
 }
 
 impl StaticModel {
+    fn entries(contexts: usize, alphabet: usize) -> Result<usize> {
+        let valid_contexts = (1..=MAX_MODEL_CONTEXTS).contains(&contexts);
+        if !valid_contexts || !(1..=MAX_R_ALPHABET).contains(&alphabet) {
+            return Err(RadeltaError("invalid probability model dimensions".into()));
+        }
+        Ok(contexts * alphabet)
+    }
+
     pub(super) fn from_counts(counts: &[u64], contexts: usize, alphabet: usize) -> Result<Self> {
-        let entries = contexts
-            .checked_mul(alphabet)
-            .ok_or_else(|| RadeltaError("model dimensions overflow usize".into()))?;
-        if counts.len() != entries {
+        if counts.len() != Self::entries(contexts, alphabet)? {
             return Err(RadeltaError("model count-array size mismatch".into()));
         }
         let total = TOTAL;
-        if alphabet > total {
-            return Err(RadeltaError(format!(
-                "alphabet {alphabet} exceeds rANS total {total}"
-            )));
-        }
-
         let mut active_contexts = Vec::new();
         let mut freq = vec![0u16; counts.len()];
         let mut cum = vec![0u16; counts.len()];
@@ -96,65 +93,6 @@ impl StaticModel {
         })
     }
 
-    fn from_sparse_freqs(
-        contexts: usize,
-        alphabet: usize,
-        freq: Vec<u16>,
-        active_contexts: Vec<usize>,
-    ) -> Result<Self> {
-        if contexts == 0 || contexts > MAX_MODEL_CONTEXTS {
-            return Err(RadeltaError(
-                "serialized model context count is out of range".into(),
-            ));
-        }
-        if alphabet == 0 || alphabet > MAX_R_ALPHABET {
-            return Err(RadeltaError(
-                "serialized model alphabet is out of range".into(),
-            ));
-        }
-        let entries = contexts
-            .checked_mul(alphabet)
-            .ok_or_else(|| RadeltaError("serialized model dimensions overflow usize".into()))?;
-        if freq.len() != entries {
-            return Err(RadeltaError("serialized model size mismatch".into()));
-        }
-        let total = TOTAL;
-        if alphabet > total {
-            return Err(RadeltaError(format!(
-                "serialized model alphabet {alphabet} exceeds rANS total {total}"
-            )));
-        }
-        let mut cum = vec![0u16; freq.len()];
-        // The parser starts with zeroed frequencies and only writes contexts
-        // in this checked, strictly increasing list.
-        for &ctx in &active_contexts {
-            let row = &freq[ctx * alphabet..(ctx + 1) * alphabet];
-            let row_sum: usize = row.iter().map(|&v| v as usize).sum();
-            if row_sum == 0 {
-                continue;
-            }
-            if row_sum != total {
-                return Err(RadeltaError(format!(
-                    "serialized model row {ctx} sums to {row_sum}, expected {total}"
-                )));
-            }
-            let mut c = 0usize;
-            for sym in 0..alphabet {
-                let fv = row[sym] as usize;
-                cum[ctx * alphabet + sym] = c as u16;
-                c += fv;
-            }
-        }
-        Ok(Self {
-            contexts,
-            alphabet,
-            freq,
-            active_contexts,
-            cum,
-            encode: Vec::new(),
-        })
-    }
-
     fn encoding_reciprocals() -> &'static [u64] {
         use std::sync::OnceLock;
         static TABLE: OnceLock<Vec<u64>> = OnceLock::new();
@@ -184,144 +122,73 @@ impl StaticModel {
         Ok(symbol)
     }
 
-    pub(super) fn serialize(&self) -> Result<Vec<u8>> {
+    // Each nonempty row starts with its absolute context. The next words
+    // assign 1..=128 slots to a symbol until all 512 slots have been used.
+    pub(super) fn serialize(&self) -> Vec<u8> {
         let mut out = Vec::new();
-        put_u32(&mut out, self.contexts as u32);
-        put_u16(&mut out, self.alphabet as u16);
-        // Omit empty contexts and infer each row's last frequency.
-        // Contexts and symbols are sorted; the first index is absolute and
-        // subsequent indices are encoded as strictly positive deltas.
-        out.push(0); // reserved
-        put_model_varint(&mut out, self.active_contexts.len() as u32);
-        let mut previous_ctx = 0;
         for &ctx in &self.active_contexts {
-            let row = &self.freq[ctx * self.alphabet..(ctx + 1) * self.alphabet];
-            let nz = row.iter().filter(|&&f| f != 0).count();
-            if nz == 0 {
-                continue;
-            }
-            put_model_varint(&mut out, (ctx - previous_ctx) as u32);
-            previous_ctx = ctx;
-            put_model_varint(&mut out, nz as u32);
-            let mut previous_sym = 0;
-            for (index, (sym, &f)) in row.iter().enumerate().filter(|(_, f)| **f != 0).enumerate() {
-                put_model_varint(&mut out, (sym - previous_sym) as u32);
-                previous_sym = sym;
-                if index + 1 != nz {
-                    put_model_varint(&mut out, f as u32);
+            put_u16(&mut out, ctx as u16);
+            let start = ctx * self.alphabet;
+            for (sym, &f) in self.freq[start..start + self.alphabet].iter().enumerate() {
+                let mut left = f;
+                while left > 0 {
+                    let run = left.min(128);
+                    put_u16(&mut out, ((run - 1) << 9) | sym as u16);
+                    left -= run;
                 }
             }
         }
-        Ok(out)
+        out
     }
 
-    pub(super) fn deserialize(data: &[u8]) -> Result<Self> {
+    pub(super) fn deserialize(data: &[u8], contexts: usize, alphabet: usize) -> Result<Self> {
+        let entries = Self::entries(contexts, alphabet)?;
+        if data.is_empty() || !data.len().is_multiple_of(2) {
+            return Err(RadeltaError("invalid model byte length".into()));
+        }
         let mut rd = Reader::new(data);
-        let contexts = rd.u32()? as usize;
-        let alphabet = rd.u16()? as usize;
-        if rd.u8()? != 0 {
-            return Err(RadeltaError("nonzero reserved model byte".into()));
-        }
-        if contexts == 0 || contexts > MAX_MODEL_CONTEXTS {
-            return Err(RadeltaError(
-                "serialized model context count is out of range".into(),
-            ));
-        }
-        if alphabet == 0 || alphabet > MAX_R_ALPHABET {
-            return Err(RadeltaError(
-                "serialized model alphabet is out of range".into(),
-            ));
-        }
-        let total = TOTAL;
-        if alphabet > total {
-            return Err(RadeltaError(
-                "serialized model alphabet exceeds rANS total".into(),
-            ));
-        }
-        let entries = contexts
-            .checked_mul(alphabet)
-            .ok_or_else(|| RadeltaError("serialized model dimensions overflow usize".into()))?;
         let mut freq = vec![0u16; entries];
-        let nonempty = read_model_varint(&mut rd)? as usize;
-        if nonempty > contexts {
-            return Err(RadeltaError(
-                "invalid serialized model context count".into(),
-            ));
-        }
-        let mut active_contexts = Vec::with_capacity(nonempty);
-        let mut ctx = 0usize;
-        for row_index in 0..nonempty {
-            let delta = read_model_varint(&mut rd)? as usize;
-            if row_index != 0 && delta == 0 {
-                return Err(RadeltaError("duplicate serialized model context".into()));
+        let mut cum = vec![0u16; entries];
+        let mut active_contexts = Vec::new();
+        let mut next_ctx = 0;
+        while !rd.is_done() {
+            let ctx = rd.u16()? as usize;
+            if ctx < next_ctx || ctx >= contexts {
+                return Err(RadeltaError("invalid model context".into()));
             }
-            ctx = ctx
-                .checked_add(delta)
-                .filter(|&value| value < contexts)
-                .ok_or_else(|| RadeltaError("serialized model context is out of range".into()))?;
+            next_ctx = ctx + 1;
             active_contexts.push(ctx);
-            let nz = read_model_varint(&mut rd)? as usize;
-            if nz == 0 || nz > alphabet {
-                return Err(RadeltaError("invalid serialized model symbol count".into()));
-            }
-            let mut sym = 0usize;
-            let mut remaining = total;
-            for index in 0..nz {
-                let delta = read_model_varint(&mut rd)? as usize;
-                if index != 0 && delta == 0 {
-                    return Err(RadeltaError("duplicate serialized model symbol".into()));
+            let start = ctx * alphabet;
+            let mut remaining = TOTAL as u16;
+            let mut min_sym = 0;
+            while remaining > 0 {
+                let word = rd.u16()?;
+                let sym = (word & 511) as usize;
+                let run = (word >> 9) + 1;
+                if sym < min_sym || sym >= alphabet || run > remaining {
+                    return Err(RadeltaError("invalid model run".into()));
                 }
-                sym = sym
-                    .checked_add(delta)
-                    .filter(|&value| value < alphabet)
-                    .ok_or_else(|| {
-                        RadeltaError("serialized model symbol is out of range".into())
-                    })?;
-                let f = if index + 1 == nz {
-                    remaining
-                } else {
-                    read_model_varint(&mut rd)? as usize
-                };
-                // Reserve at least one count for every following symbol.
-                let following = nz - index - 1;
-                if f == 0 || f > remaining.saturating_sub(following) {
-                    return Err(RadeltaError("invalid serialized model frequency".into()));
-                }
-                freq[ctx * alphabet + sym] = f as u16;
-                remaining -= f;
+                freq[start + sym] += run;
+                remaining -= run;
+                // Only a full run may have a continuation for the same symbol.
+                min_sym = sym + usize::from(run < 128);
+            }
+            // Each symbol must have one cumulative start across all its runs.
+            let mut sum = 0;
+            for i in start..start + alphabet {
+                cum[i] = sum;
+                sum += freq[i];
             }
         }
-        if !rd.is_done() {
-            return Err(RadeltaError("trailing bytes in serialized model".into()));
-        }
-        Self::from_sparse_freqs(contexts, alphabet, freq, active_contexts)
+        Ok(Self {
+            contexts,
+            alphabet,
+            freq,
+            active_contexts,
+            cum,
+            encode: Vec::new(),
+        })
     }
-}
-
-fn put_model_varint(out: &mut Vec<u8>, mut value: u32) {
-    while value >= 0x80 {
-        out.push((value as u8 & 0x7f) | 0x80);
-        value >>= 7;
-    }
-    out.push(value as u8);
-}
-
-fn read_model_varint(rd: &mut Reader<'_>) -> Result<u32> {
-    let mut value = 0u32;
-    for shift in (0..=28).step_by(7) {
-        let byte = rd.u8()?;
-        if shift == 28 && byte & 0xf0 != 0 {
-            return Err(RadeltaError("serialized model varint overflows u32".into()));
-        }
-        value |= ((byte & 0x7f) as u32) << shift;
-        if byte & 0x80 == 0 {
-            if shift != 0 && byte == 0 {
-                return Err(RadeltaError("noncanonical serialized model varint".into()));
-            }
-            return Ok(value);
-        }
-    }
-    Err(RadeltaError("unterminated serialized model varint".into()))
 }
 
 #[derive(Default)]
@@ -495,7 +362,6 @@ fn reference_normalize_row(counts: &[u64], target: usize) -> Result<Vec<u16>> {
 mod tests {
     use super::super::block::{packed_q_decode_table, packed_r_decode_table, PACKED_INVALID};
     use super::*;
-    use crate::format::{put_u16, put_u32, Reader};
 
     #[test]
     fn compact_model_roundtrips_alphabet_extremes() {
@@ -510,9 +376,9 @@ mod tests {
             counts[259 * alphabet] = 99;
             counts[260 * alphabet - 1] += 77;
             let model = StaticModel::from_counts(&counts, contexts, alphabet).unwrap();
-            let blob = model.serialize().unwrap();
-            assert_eq!(blob[6], 0);
-            let decoded = StaticModel::deserialize(&blob).unwrap();
+            let blob = model.serialize();
+            assert!(blob.len().is_multiple_of(2));
+            let decoded = StaticModel::deserialize(&blob, contexts, alphabet).unwrap();
             assert_eq!(model.active_contexts, [0, 129, 259]);
             assert_eq!(decoded.active_contexts, model.active_contexts);
             assert_eq!(decoded.freq, model.freq);
@@ -536,96 +402,62 @@ mod tests {
         }
         let empty = StaticModel::from_counts(&[0; 24], 3, 8).unwrap();
         assert!(empty.active_contexts.is_empty());
-        let blob = empty.serialize().unwrap();
-        assert_eq!(blob.len(), 8);
-        assert_eq!(StaticModel::deserialize(&blob).unwrap().freq, empty.freq);
+        assert!(empty.serialize().is_empty());
 
         let mut counts = vec![0; MAX_MODEL_CONTEXTS];
         counts[MAX_MODEL_CONTEXTS - 1] = 1;
         let sparse = StaticModel::from_counts(&counts, MAX_MODEL_CONTEXTS, 1).unwrap();
-        let blob = sparse.serialize().unwrap();
-        assert_eq!(blob.len(), 12);
-        assert_eq!(StaticModel::deserialize(&blob).unwrap().freq, sparse.freq);
-    }
-
-    fn model_test_blob(payload: &[u8]) -> Vec<u8> {
-        let mut blob = Vec::new();
-        put_u32(&mut blob, 2);
-        put_u16(&mut blob, 3);
-        blob.push(0);
-        blob.extend_from_slice(payload);
-        blob
+        let blob = sparse.serialize();
+        assert_eq!(blob.len(), 10);
+        let decoded = StaticModel::deserialize(&blob, MAX_MODEL_CONTEXTS, 1).unwrap();
+        assert_eq!(decoded.freq, sparse.freq);
     }
 
     #[test]
-    fn compact_model_rejects_malformed_payloads() {
-        let valid = model_test_blob(&[2, 0, 2, 0, 1, 2, 1, 1, 1]);
-        let decoded = StaticModel::deserialize(&valid).unwrap();
-        assert_eq!(decoded.serialize().unwrap(), valid);
-        assert_eq!(decoded.freq, [1, 0, 511, 0, 512, 0]);
-        for end in 0..valid.len() {
-            assert!(
-                StaticModel::deserialize(&valid[..end]).is_err(),
-                "prefix {end}"
-            );
-        }
-        let mut trailing = valid.clone();
-        trailing.push(0);
-        assert!(StaticModel::deserialize(&trailing).is_err());
-        for payload in [
-            vec![3],                               // More nonempty contexts than available.
-            vec![1, 2, 1, 0],                      // Context beyond the declared extent.
-            vec![1, 0, 0],                         // An explicitly empty context.
-            vec![1, 0, 4],                         // Too many symbols.
-            vec![1, 0, 1, 3],                      // Symbol beyond the alphabet.
-            vec![1, 0, 2, 0, 0, 1],                // Zero frequency.
-            vec![1, 0, 2, 0, 0x80, 4, 1],          // No frequency left for the last symbol.
-            vec![1, 0, 3, 0, 0xff, 3],             // Insufficient mass for two later symbols.
-            vec![1, 0, 2, 0, 1, 0],                // Duplicate symbol.
-            vec![2, 0, 1, 0, 0, 1, 0],             // Duplicate context.
-            vec![0x80, 0],                         // Overlong context count.
-            vec![1, 0x80, 0],                      // Overlong context index.
-            vec![1, 0, 0x81, 0],                   // Overlong symbol count.
-            vec![1, 0, 1, 0x80, 0],                // Overlong symbol index.
-            vec![1, 0, 2, 0, 0x81, 0, 1],          // Overlong frequency.
-            vec![0xff, 0xff, 0xff, 0xff, 0x10],    // u32 overflow.
-            vec![0x80, 0x80, 0x80, 0x80, 0x80, 0], // Too many continuation bytes.
-        ] {
-            assert!(
-                StaticModel::deserialize(&model_test_blob(&payload)).is_err(),
-                "{payload:?}"
-            );
-        }
-        for (offset, value) in [(0, 0), (4, 0), (6, 7), (6, 12)] {
-            let mut invalid_header = valid.clone();
-            invalid_header[offset] = value;
-            assert!(StaticModel::deserialize(&invalid_header).is_err());
+    fn runs_have_one_cumulative_start_per_symbol() {
+        let mut counts = vec![0; 60];
+        counts[51] = 300;
+        counts[59] = 212;
+        let model = StaticModel::from_counts(&counts, 6, 10).unwrap();
+        let bytes = [5, 0, 1, 254, 1, 254, 1, 86, 9, 254, 9, 166];
+        assert_eq!(model.serialize(), bytes);
+        let decoded = StaticModel::deserialize(&bytes, 6, 10).unwrap();
+        assert_eq!(decoded.freq, model.freq);
+        assert_eq!(decoded.cum[59], 300);
+        assert_eq!(decoded.serialize(), bytes);
+        for end in 0..bytes.len() {
+            assert!(StaticModel::deserialize(&bytes[..end], 6, 10).is_err());
         }
     }
 
     #[test]
-    fn model_varints_cover_boundaries_and_reject_noncanonical_values() {
-        for value in [
-            0,
-            1,
-            127,
-            128,
-            16383,
-            16384,
-            (1 << 21) - 1,
-            1 << 21,
-            (1 << 28) - 1,
-            1 << 28,
-            u32::MAX,
-        ] {
+    fn every_two_symbol_split_roundtrips() {
+        for f in 1..512 {
+            let model = StaticModel::from_counts(&[f, 512 - f], 1, 2).unwrap();
+            let decoded = StaticModel::deserialize(&model.serialize(), 1, 2).unwrap();
+            assert_eq!(decoded.freq, model.freq);
+            assert_eq!(decoded.cum, model.cum);
+        }
+    }
+
+    #[test]
+    fn malformed_runs_are_rejected() {
+        let full = 127u16 << 9;
+        let invalid = |words: &[u16]| {
             let mut bytes = Vec::new();
-            put_model_varint(&mut bytes, value);
-            let mut reader = Reader::new(&bytes);
-            assert_eq!(read_model_varint(&mut reader).unwrap(), value);
-            assert!(reader.is_done());
-            for end in 0..bytes.len() {
-                assert!(read_model_varint(&mut Reader::new(&bytes[..end])).is_err());
+            for &word in words {
+                put_u16(&mut bytes, word);
             }
+            assert!(StaticModel::deserialize(&bytes, 2, 3).is_err());
+        };
+        invalid(&[2, full, full, full, full]); // Unknown context.
+        invalid(&[0, full, full, full, full | 3]); // Unknown symbol.
+        invalid(&[0, full | 1, full, full, full]); // Decreasing symbols.
+        invalid(&[0, 0, full, full, full, 126 << 9]); // Short continuation.
+        invalid(&[0, full, full, full, 1, full | 2]); // Row exceeds 512.
+        invalid(&[0, full, full, full, full, 1]); // Empty final row.
+        for next in [0, 1] {
+            invalid(&[1, full, full, full, full, next, full, full, full, full]);
         }
     }
 
@@ -633,8 +465,8 @@ mod tests {
     fn static_model_serialization_roundtrip() {
         let counts = vec![10u64, 5, 0, 1, 0, 3, 9, 2];
         let model = StaticModel::from_counts(&counts, 2, 4).unwrap();
-        let blob = model.serialize().unwrap();
-        let decoded = StaticModel::deserialize(&blob).unwrap();
+        let blob = model.serialize();
+        let decoded = StaticModel::deserialize(&blob, 2, 4).unwrap();
         assert_eq!(decoded.contexts, model.contexts);
         assert_eq!(decoded.alphabet, model.alphabet);
         assert_eq!(decoded.freq, model.freq);

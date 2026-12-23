@@ -72,7 +72,9 @@ across blocks to train static probability models for the volume or streaming chu
 
 Probability normalization uses integer arithmetic with deterministic rounding
 and tie handling. Models track sorted nonempty contexts, and serialization and
-decoder-table construction visit those contexts. Single-symbol rows assign
+decoder-table construction visit those contexts. Each table uses 16-bit
+context indices and 16-bit symbol runs. The decoder combines consecutive
+runs of the same symbol before computing cumulative frequencies. Single-symbol rows assign
 their entire probability total to that symbol. A single immutable reciprocal table
 is initialized on demand and shared across workers.
 

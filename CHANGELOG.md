@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.13.0
+
+### Breaking changes
+
+- Store probability models as little-endian 16-bit context and run words.
+  Derive table dimensions from the volume header. The pixel transform,
+  normalization, rANS arithmetic and public interfaces are unchanged.
+- The format version remains 1. Compressed records using the 0.12.0
+  variable-length models require their matching reader.
+
 ## 0.12.0
 
 ### Breaking changes
@@ -11,7 +21,7 @@
   structure contains only the three calibration doubles.
 - The stream, HDF5 parameter and Zarr configuration versions remain at 1.
   Files written by 0.11.0 and earlier require their matching reader.
-  See the [migration notes](README.md#upgrading-to-0120).
+  See the [migration notes](README.md#upgrading-to-0130).
 
 ### Performance
 
@@ -39,7 +49,7 @@
 - The new bitstream, HDF5 filter parameters and Zarr codec configuration
   start at version 1. Older layouts that also carry version 1 are incompatible.
   Export existing data with the matching old reader before upgrading, or
-  re-encode from the original pixels. See the [migration notes](README.md#upgrading-to-0120).
+  re-encode from the original pixels. See the [migration notes](README.md#upgrading-to-0130).
 
 ### Command-line tools
 

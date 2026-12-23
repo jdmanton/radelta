@@ -71,7 +71,7 @@ Radelta learns static q and r histograms in a first pass. Each non-empty histogr
 M = 1 << 9 = 512
 ```
 
-Precision is fixed. No precision byte is stored in the volume or model headers.
+Precision is fixed. No precision byte is stored.
 
 Only nonzero frequencies are serialized. The symbols are then coded with byte-rANS using four interleaved states:
 
@@ -297,35 +297,50 @@ against the container when opening the file.
 
 ## Static model serialization
 
-A probability model begins with:
+Both models use the same sequence of little-endian unsigned 16-bit words.
+The volume header gives each model length in **bytes**. With `A = q_max + 1`,
+the q model has `3*A` contexts and `A` symbols. The r model has `A` contexts
+and `2*A - 1` symbols. There is no header inside a model.
 
-| Field | Type |
+For each nonempty context in strictly increasing order, write its absolute
+zero-based index as one word. Follow it with run words assigning exactly
+512 probability slots in ascending symbol order. Omit zero frequencies.
+
+| Run word bits | Meaning |
 | --- | --- |
-| number of contexts | `u32` |
-| alphabet size | `u16` |
-| reserved (zero) | `u8` |
+| 0–8 | Absolute zero-based symbol index |
+| 9–15 | Run length minus one, giving 1 through 128 slots |
 
-The remaining fields are canonical unsigned
-base-128 varints: seven payload bits per byte, least-significant group first,
-with bit 7 set when another byte follows. Values fit in `u32`; redundant leading
-zero groups, overflow, and truncated encodings are rejected.
+For a frequency above 128, emit full runs of 128 followed by any remainder.
+A repeated symbol is legal only immediately after a full run of that symbol.
+The same rule applies to the final symbol. A frequency of 512 uses four
+full runs. The next word after 512 slots begins a new context, unless the
+model has ended.
 
-First write the number of nonempty contexts. For each nonempty context in
-ascending order, write its index delta and number of nonzero symbols. For each
-nonzero symbol in ascending order, write its index delta and normalized
-frequency, except that the final frequency is inferred as
-`512 - sum(previous frequencies)`. The first context index is
-absolute; later context deltas must be positive. Symbol indices follow the same
-rule, restarting at zero for each row. Empty contexts and zero-frequency symbols
-are omitted.
+For example, context 5 containing frequencies 300 for symbol 1 and 212 for
+symbol 9 uses these words in hexadecimal, shown before little-endian storage.
 
-Model bounds, index uniqueness, positive frequencies, and row totals are
-validated when reading the model. All six container types use format version
+```text
+0005  FE01  FE01  5601  FE09  A609
+```
+
+The first three runs have lengths 128, 128 and 44. The last two have lengths
+128 and 84. Combine the runs of each symbol before building the rANS lookup
+table. All 300 slots for symbol 1 use frequency 300 and cumulative start 0.
+All 212 slots for symbol 9 use frequency 212 and cumulative start 300.
+
+Reject odd byte lengths, truncated rows, out-of-range indices, unordered or
+duplicate contexts, decreasing symbols, noncanonical splits and runs that
+exceed the remaining slots. A zero byte length denotes an absent model,
+permitted only for raw-only volumes. RDL1 requires both models or neither.
+RDLQ has only the q model.
+
+All six container types use format version
 `1`. In RDL1 and RDLQ the reserved byte
 occupies offset 25. The RDL1 q-model length and RDLQ camera offset both
 start at offset 26. Multidimensional and streaming containers embed version 1
 volumes. The version number alone cannot distinguish incompatible experimental
-files with different prediction rules or record layouts.
+files with different model encodings, prediction rules or record layouts.
 
 ## Opaque metadata (all containers)
 

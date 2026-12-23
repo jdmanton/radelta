@@ -79,7 +79,7 @@ pub fn compress_lossy_u16_with_stats(
     }
     let seconds_encode = encode_start.elapsed().as_secs_f64();
 
-    let mut q_model_blob = q_model.serialize()?;
+    let mut q_model_blob = q_model.serialize();
     let plane = dims.x * dims.y;
     let raw = raw_block_plan(&encoded, plane, 1, q_model_blob.len());
     if raw.iter().all(|&v| v) {
@@ -209,8 +209,8 @@ pub fn compress_u16_with_stats(
     }
     let seconds_encode = encode_start.elapsed().as_secs_f64();
 
-    let mut q_model_blob = q_model.serialize()?;
-    let mut r_model_blob = r_model.serialize()?;
+    let mut q_model_blob = q_model.serialize();
+    let mut r_model_blob = r_model.serialize();
     let plane = dims.x * dims.y;
     let raw = raw_block_plan(&encoded, plane, 2, q_model_blob.len() + r_model_blob.len());
     if raw.iter().all(|&v| v) {
