@@ -281,6 +281,7 @@ Compared with lossless compression, we obtain an almost 12× smaller file (43× 
 - [HDF5 filter and tools](hdf5/README.md)
 - [OME-Zarr codecs and tools](zarr/README.md)
 - [C API](docs/C_API.md)
+- [Implement the lossless codec (RDL1)](docs/RDL1.md)
 - [File format](docs/FORMAT.md)
 - [Benchmarks](docs/BENCHMARKS.md)
 - [Building from source and contributing](docs/DEVELOPING.md)

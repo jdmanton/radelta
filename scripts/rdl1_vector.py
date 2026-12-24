@@ -1,7 +1,8 @@
 """Generate and check a small compressed Radelta v1 test vector using only Python.
 
 Run without arguments to compare with the committed fixture. Use --write to
-regenerate it. This example assumes trusted input and always codes all three planes.
+regenerate it. The default fixture codes all three planes. Tests can force
+individual planes to raw storage with one bit per plane in raw_mask.
 """
 import argparse
 from collections import Counter, defaultdict
@@ -66,7 +67,7 @@ def encode(stream, table):
     return pack("<4I", *states), stack
 
 
-def vector():
+def vector(raw_mask=0):
     pixels = [(0, 1, 2, 3, 4, 7, 8, 65535)[(i * 5 + i // 7 + i // 31) % 8]
               for i in range(X * Y * Z)]
     alphabet = isqrt(max(pixels)) + 1
@@ -79,16 +80,23 @@ def vector():
 
     qm, qt = model(qs, 3 * alphabet, alphabet)
     rm, rt = model(rs, alphabet, 2 * alphabet - 1)
+    if raw_mask == (1 << Z) - 1:
+        qm = rm = b""
     data = bytearray(pack("<4sHHIIIBII", b"RDL1", 1, 0, X, Y, Z,
                           alphabet - 1, len(qm), len(rm)))
     data += qm + rm
     data += pack("<I", crc32(data[:6] + data[8:]))
     for z, (q, r) in enumerate(zip(qs, rs)):
-        qstates, qb = encode(q, qt)
-        rstates, rb = encode(r, rt)
-        assert qb and rb
-        record = pack("<3I", z, len(qb), len(rb))
-        record += qstates + rstates + qb + rb
+        if raw_mask & (1 << z):
+            block = pixels[z * X * Y:(z + 1) * X * Y]
+            record = pack("<3I", z, 0xffffffff, 2 * len(block))
+            record += pack(f"<{len(block)}H", *block)
+        else:
+            qstates, qb = encode(q, qt)
+            rstates, rb = encode(r, rt)
+            assert qb and rb
+            record = pack("<3I", z, len(qb), len(rb))
+            record += qstates + rstates + qb + rb
         data += record + pack("<I", crc32(record))
     return data
 

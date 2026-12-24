@@ -1,5 +1,7 @@
 # Radelta file format
 
+For a standalone lossless implementation, start with the [RDL1 specification](RDL1.md).
+
 Radelta pixel streams store unsigned 16-bit samples using a square-root-domain
 predictive transform followed by static entropy coding. TIFF, Python, HDF5 and
 OME-Zarr adapters also accept unsigned 8-bit data, widen it for the pixel codec

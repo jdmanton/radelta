@@ -44,3 +44,8 @@ tifffile.imwrite("planar_u16_lzw_tiles.tif", data, planarconfig="separate",
                  tile=(16, 16), compression="lzw", photometric="minisblack",
                  byteorder="<", metadata=None)
 ```
+
+The scalar reader also checks the raw RDL1 fixture and all eight ways to
+store three planes as raw or compressed. The example encoder forces these
+patterns in memory to test the reader. Production encoders choose based on
+size. The examples assume trusted input without metadata.

@@ -14,6 +14,10 @@ jobs:
         with:
           python-version: '3.x'
       - run: python scripts/check_release_metadata.py
+      - name: Check lossless reference vectors
+        run: |
+          python scripts/rdl1_vector.py
+          python scripts/read_rdl1_vector.py
 
   rust:
     name: Rust (${{ matrix.os }})
