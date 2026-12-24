@@ -79,8 +79,8 @@ def vector():
 
     qm, qt = model(qs, 3 * alphabet, alphabet)
     rm, rt = model(rs, alphabet, 2 * alphabet - 1)
-    data = bytearray(pack("<4sHHIIIHHBBII", b"RDL1", 1, 0, X, Y, Z,
-                          alphabet - 1, 2 * (alphabet - 1), 4, 0, len(qm), len(rm)))
+    data = bytearray(pack("<4sHHIIIBII", b"RDL1", 1, 0, X, Y, Z,
+                          alphabet - 1, len(qm), len(rm)))
     data += qm + rm
     data += pack("<I", crc32(data[:6] + data[8:]))
     for z, (q, r) in enumerate(zip(qs, rs)):

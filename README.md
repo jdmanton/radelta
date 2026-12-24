@@ -6,18 +6,19 @@ It works with TIFF stacks, ImageJ/Fiji, Python/NumPy, HDF5 and OME-Zarr, and off
 - **Lossless** (default): every pixel is restored exactly.
 - **Calibrated lossy**: discards detail smaller than the photon shot noise, using your camera's offset and gain, for much smaller files.
 
-## Upgrading to 0.13.1
+## Upgrading to 0.14.0
 
-Radelta now stores probability models as [fixed-width 16-bit words](docs/FORMAT.md#static-model-serialization).
-Rebuild all bindings and plugins together.
+Radelta 0.14.0 shortens the lossless and lossy volume headers by five bytes.
+Rebuild the native library, bindings and plugins together.
 
-**Compressed records from 0.12.0 and earlier require their original reader.**
-Stream, HDF5 and Zarr configuration versions still read 1, so the version
-number alone cannot identify a compatible reader.
+**Files written with 0.13.1 or earlier require their matching reader.**
+This includes raw-only volumes and chunks embedded in other containers.
+The stream, HDF5 and Zarr configuration versions remain at 1, so those
+numbers alone cannot identify a compatible reader.
 
 For a lossless TIFF archive, re-encode the original TIFF if available.
 Otherwise, decode the old archive with its original reader, then run
-`radelta encode restored.tif migrated.rdlt --verify` with 0.13.1.
+`radelta encode restored.tif migrated.rdlt --verify` with 0.14.0.
 Keep the old archive until you have checked the result. For previously
 lossy data, use lossless encoding to avoid a second quantisation step.
 

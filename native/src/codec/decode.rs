@@ -1,8 +1,8 @@
 //! Validated single-volume parsing and decoding.
 
 use super::block::{
-    decode_block_into_packed, decode_q_block_into_packed, packed_decode_table, BorrowedEncodedBlock,
-    PackedDecodeTables,
+    decode_block_into_packed, decode_q_block_into_packed, packed_decode_table,
+    BorrowedEncodedBlock, PackedDecodeTables,
 };
 use super::context::q_context_count;
 use super::model::{StaticModel, MAX_Q_ALPHABET};
@@ -27,7 +27,6 @@ struct ParsedLosslessStream<'a> {
 struct FixedHeader {
     dims: Dims,
     q_max: usize,
-    r_max: usize,
     q_model_len: usize,
     r_model_len: usize,
     calibration: [f64; 3],
@@ -72,29 +71,12 @@ fn lossless_header(rd: &mut Reader<'_>) -> Result<FixedHeader> {
     }
     dims.voxels()?;
 
-    let q_max = rd.u16()? as usize;
-    let r_max = rd.u16()? as usize;
-    if q_max >= MAX_Q_ALPHABET {
-        return Err(RadeltaError(
-            "RDL1 q maximum exceeds uint16 square-root range".into(),
-        ));
-    }
-    if r_max != 2 * q_max {
-        return Err(RadeltaError(
-            "RDL1 r maximum is inconsistent with q maximum".into(),
-        ));
-    }
-    let lanes = rd.u8()? as usize;
-    if lanes != LANES {
-        return Err(RadeltaError(format!("unsupported lane count {lanes}")));
-    }
-    let _reserved = rd.u8()?;
+    let q_max = rd.u8()? as usize;
     let q_model_len = rd.u32()? as usize;
     let r_model_len = rd.u32()? as usize;
     Ok(FixedHeader {
         dims,
         q_max,
-        r_max,
         q_model_len,
         r_model_len,
         calibration: [0.0; 3],
@@ -107,7 +89,6 @@ fn parse_lossless_stream(data: &[u8]) -> Result<ParsedLosslessStream<'_>> {
     let FixedHeader {
         dims,
         q_max,
-        r_max,
         q_model_len,
         r_model_len,
         ..
@@ -116,7 +97,7 @@ fn parse_lossless_stream(data: &[u8]) -> Result<ParsedLosslessStream<'_>> {
     let r_model_blob = rd.take(r_model_len)?;
     check_header_crc(&mut rd, "RDL1")?;
     let q_alphabet = q_max + 1;
-    let r_alphabet = r_max + 1;
+    let r_alphabet = 2 * q_max + 1;
     let (q_model, r_model) = if q_model_blob.is_empty() && r_model_blob.is_empty() {
         (None, None)
     } else {
@@ -290,18 +271,7 @@ fn lossy_header(rd: &mut Reader<'_>) -> Result<FixedHeader> {
     if dims.x == 0 || dims.y == 0 || dims.z == 0 {
         return Err(RadeltaError("zero-sized volume dimension".into()));
     }
-    let q_max = rd.u16()? as usize;
-    if q_max >= MAX_Q_ALPHABET {
-        return Err(RadeltaError(
-            "RDLQ q maximum exceeds compact-context range".into(),
-        ));
-    }
-    let _reserved_q = rd.u16()?;
-    let lanes = rd.u8()? as usize;
-    if lanes != LANES {
-        return Err(RadeltaError(format!("unsupported lane count {lanes}")));
-    }
-    let _reserved = rd.u8()?;
+    let q_max = rd.u8()? as usize;
     let offset_adu = rd.f64()?;
     let gain_e_per_adu = rd.f64()?;
     let noise_step = rd.f64()?;
@@ -317,7 +287,6 @@ fn lossy_header(rd: &mut Reader<'_>) -> Result<FixedHeader> {
     Ok(FixedHeader {
         dims,
         q_max,
-        r_max: 0,
         q_model_len,
         r_model_len: 0,
         calibration: [offset_adu, gain_e_per_adu, noise_step],
@@ -674,7 +643,7 @@ mod tests {
         assert_eq!(stats.model_bytes, 0);
         assert_eq!(
             encoded.len(),
-            input.len() * 2 + 38 + dims.z * RAW_RECORD_BYTES
+            input.len() * 2 + 33 + dims.z * RAW_RECORD_BYTES
         );
         assert_eq!(decompress_u16(&encoded).unwrap().0, input);
         let mut direct = vec![0; input.len()];
@@ -749,7 +718,7 @@ mod tests {
         let stream = parse_lossy_stream(&encoded).unwrap();
         assert!(stream.blocks.iter().all(|b| b.raw));
         assert!(stream.q_model.is_none());
-        assert_eq!(encoded.len(), input.len() + 58 + dims.z * RAW_RECORD_BYTES);
+        assert_eq!(encoded.len(), input.len() + 53 + dims.z * RAW_RECORD_BYTES);
         let expected: Vec<_> = input
             .iter()
             .map(|&v| lossy_reconstruct(lossy_quantize(v, 0.0, 1.0, 2.0) as u8, 0.0, 1.0, 2.0))

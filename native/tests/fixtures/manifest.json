@@ -1,6 +1,6 @@
 {
   "rdl1_reference_v1.rdlt": {
-    "sha256": "657a2b1c868417ce51c78e0e2cd8849f52663fc95c1e238ba8cc17a2c366cc19",
+    "sha256": "8a492fa8216c5c784b22cdda8b57cdfee872b4e46719a399ff39f662b412d0cb",
     "dims": {
       "x": 7,
       "y": 5,
@@ -9,7 +9,7 @@
     "generator": "Raw planes using the pixel formulas in native/src/codec/test_support.rs"
   },
   "rdm2_reference_v1.rdlt": {
-    "sha256": "64b8b55eaa2547911ce404926a52861c8a2d54f19a7c6717d2b0cb71c7a77ef9",
+    "sha256": "8d31c6c7fcd635d387e1e88e8e33ea0d7d04983b7c89e16dd2819bed41f55a08",
     "dims": {
       "x": 5,
       "y": 4,
@@ -38,7 +38,7 @@
     "generator": "NumPy uint16 pixels and tifffile with imagecodecs; see README.md"
   },
   "rdl1_rans_v1.rdlt": {
-    "sha256": "927edf7fa6a8cc52d322f740cc90af31f4dbbc982f127346bc59094726ac005f",
+    "sha256": "91135feae80f7d7e74c2c053a9bc8161ad14756572fa7646d77d28b918b345cd",
     "dims": {
       "x": 17,
       "y": 9,

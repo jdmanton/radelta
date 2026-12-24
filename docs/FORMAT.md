@@ -142,10 +142,7 @@ Header:
 | version | `u16` |
 | flags | `u16` |
 | X, Y, Z | `3 * u32` |
-| q maximum | `u16` |
-| r maximum | `u16` |
-| rANS lanes | `u8` |
-| reserved | `u8` |
+| q maximum | `u8` |
 | q-model length | `u32` |
 | r-model length | `u32` |
 | q model | variable |
@@ -232,8 +229,8 @@ ADU       = round(offset_adu + electrons / gain_e_per_adu)
 
 with the result clamped to `uint16`.
 
-The RDLQ header follows RDL1 through the reserved byte at offset 25,
-with magic `RDLQ` and a zero word in place of the r maximum. Then write
+The RDLQ header follows RDL1 through the q maximum at byte offset 20,
+with magic `RDLQ`. Then write
 offset, gain and noise step as three `f64` values, q-model length as `u32`,
 the q model and header CRC-32. Each of the Z compressed plane records stores
 the plane index and q-stack length as two `u32` values, four `u32` q states,
@@ -335,10 +332,13 @@ exceed the remaining slots. A zero byte length denotes an absent model,
 permitted only for raw-only volumes. RDL1 requires both models or neither.
 RDLQ has only the q model.
 
-All six container types use format version
-`1`. In RDL1 and RDLQ the reserved byte
-occupies offset 25. The RDL1 q-model length and RDLQ camera offset both
-start at offset 26. Multidimensional and streaming containers embed version 1
+All six container types use format version `1`. Fields are packed without
+padding. Both codecs use four lanes per stream. RDL1 derives the maximum
+remainder as `2 * q_max`. The RDL1 q-model length and RDLQ camera offset
+both start at byte offset 21. Including the CRC and excluding model bytes,
+headers occupy 33 bytes for RDL1 and 53 bytes for RDLQ.
+
+Multidimensional and streaming containers embed version 1
 volumes. The version number alone cannot distinguish incompatible experimental
 files with different model encodings, prediction rules or record layouts.
 

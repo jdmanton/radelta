@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.14.0
+
+### Breaking changes
+
+- Store the q maximum in one byte. Derive the lossless remainder bound and
+  use four rANS lanes per stream. Remove reserved fields from RDL1 and RDLQ.
+  Plane indices, record checksums and prediction rules are unchanged.
+- Files from 0.13.1 and earlier require their matching reader, including
+  raw-only volumes. The format version remains 1.
+
 ## 0.13.1
 
 - Share one packed rANS table layout and decoder between q and r.
@@ -26,7 +36,7 @@
   structure contains only the three calibration doubles.
 - The stream, HDF5 parameter and Zarr configuration versions remain at 1.
   Files written by 0.11.0 and earlier require their matching reader.
-  See the [migration notes](README.md#upgrading-to-0131).
+  See the [migration notes](README.md#upgrading-to-0140).
 
 ### Performance
 
@@ -54,7 +64,7 @@
 - The new bitstream, HDF5 filter parameters and Zarr codec configuration
   start at version 1. Older layouts that also carry version 1 are incompatible.
   Export existing data with the matching old reader before upgrading, or
-  re-encode from the original pixels. See the [migration notes](README.md#upgrading-to-0131).
+  re-encode from the original pixels. See the [migration notes](README.md#upgrading-to-0140).
 
 ### Command-line tools
 

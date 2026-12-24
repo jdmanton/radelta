@@ -26,7 +26,7 @@ fn compressed_streams_use_version_one() {
         compress_lossy_u16(&input, dims, LossyOptions::default()).unwrap(),
     ] {
         assert_eq!(u16::from_le_bytes([encoded[4], encoded[5]]), 1);
-        assert_eq!(&encoded[24..26], &[4, 0]); // lanes, reserved
+        assert_eq!(encoded[20], 10); // q_max for 100 with either default transform.
         assert_eq!(decompress_u16(&encoded).unwrap().0, input);
     }
 }
@@ -38,7 +38,7 @@ fn raw_records_reject_damage_invalid_lengths_and_missing_models() {
         compress_u16(&[7; 6], dims, Options::default()).unwrap(),
         compress_lossy_u16(&[7; 6], dims, LossyOptions::default()).unwrap(),
     ] {
-        let start = if &encoded[..4] == MAGIC { 38 } else { 58 };
+        let start = if &encoded[..4] == MAGIC { 33 } else { 53 };
         assert_eq!(
             u32::from_le_bytes(encoded[start + 4..start + 8].try_into().unwrap()),
             RAW_BLOCK_MARKER
@@ -73,9 +73,9 @@ fn raw_records_reject_damage_invalid_lengths_and_missing_models() {
             .contains("unsupported"));
     }
     let mut encoded = compress_lossy_u16(&[7; 6], dims, LossyOptions::default()).unwrap();
-    encoded[58 + 12] = 255; // q_max is much smaller.
+    encoded[53 + 12] = 255; // q_max is much smaller.
     encoded.truncate(encoded.len() - 4);
-    put_block_crc(&mut encoded, 58);
+    put_block_crc(&mut encoded, 53);
     assert!(decompress_u16(&encoded)
         .unwrap_err()
         .0
@@ -268,9 +268,15 @@ fn single_volume_headers_roundtrip() {
     let input = vec![0; dims.voxels().unwrap()];
     let lossless = compress_u16(&input, dims, Options::default()).unwrap();
     let lossy = compress_lossy_u16(&input, dims, LossyOptions::default()).unwrap();
+    // Raw volumes have no model bytes. Check the exact offsets independently
+    // of the decoder so matching writer and reader mistakes are visible.
+    assert_eq!(&lossless[21..29], &[0; 8]);
+    assert_eq!(&lossy[21..29], &0.0f64.to_le_bytes());
+    assert_eq!(&lossy[29..37], &1.0f64.to_le_bytes());
+    assert_eq!(&lossy[37..45], &2.0f64.to_le_bytes());
+    assert_eq!(&lossy[45..49], &[0; 4]);
     for encoded in [lossless, lossy] {
         assert_eq!(u16::from_le_bytes([encoded[4], encoded[5]]), 1);
-        assert_eq!(&encoded[24..26], &[4, 0]); // lanes, reserved
         assert_eq!(inspect_dims(&encoded).unwrap(), dims);
         let (decoded, decoded_dims) = decompress_u16(&encoded).unwrap();
         assert_eq!(decoded_dims, dims);
@@ -352,9 +358,9 @@ fn malformed_lossless_streams_are_rejected() {
     trailing.push(0);
     assert!(decompress_u16(&trailing).is_err());
 
-    let mut bad_lanes = encoded.clone();
-    bad_lanes[24] = 3;
-    assert!(decompress_u16(&bad_lanes).is_err());
+    let mut bad_length = encoded.clone();
+    bad_length[21..25].copy_from_slice(&u32::MAX.to_le_bytes());
+    assert!(decompress_u16(&bad_length).is_err());
 
     let mut bad_magic = encoded;
     bad_magic[..4].copy_from_slice(b"NOPE");
@@ -447,11 +453,10 @@ fn checksum_failures_name_the_damaged_part() {
     let dims = Dims { x: 9, y: 7, z: 5 };
     let input = structured_volume(dims);
     let encoded = compress_u16(&input, dims, Options::default()).unwrap();
-    // The final byte belongs to the last block's CRC. Offset 25 is the
-    // reserved header byte, which no other check inspects.
+    // Changing q_max leaves the header length intact and must fail its CRC.
     for (offset, message) in [
         (encoded.len() - 1, "block checksum mismatch"),
-        (25, "RDL1 header checksum mismatch"),
+        (20, "RDL1 header checksum mismatch"),
     ] {
         let mut damaged = encoded.clone();
         damaged[offset] ^= 0x01;

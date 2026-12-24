@@ -42,7 +42,7 @@ class EmbeddedTests(unittest.TestCase):
                         self.assertEqual(int.from_bytes(payload[4:6], "little"), 1)
                         # One raw record per plane, no model tables or rANS states.
                         self.assertEqual(len(payload), image.size*(1 if lossy else 2)
-                                         + (58 if lossy else 38) + 3 * 16)
+                                         + (53 if lossy else 33) + image.shape[0] * 16)
                     with h5py.File(Path(d)/"raw.h5") as f:
                         np.testing.assert_array_equal(f["data"][:], q*q if lossy else image)
 

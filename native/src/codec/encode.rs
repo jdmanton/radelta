@@ -7,7 +7,6 @@ use super::block::{
 use super::context::q_context_count;
 use super::model::StaticModel;
 use super::transform::{extract_lossless_q, extract_lossy_q};
-use super::LANES;
 use crate::format::{
     append_raw_u16, put_block_crc, put_f64, put_header_crc, put_u16, put_u32, LOSSY_VERSION, MAGIC,
     MAGIC_LOSSY, RAW_BLOCK_MARKER, VERSION,
@@ -99,10 +98,7 @@ pub fn compress_lossy_u16_with_stats(
     put_u32(&mut out, dims.x as u32);
     put_u32(&mut out, dims.y as u32);
     put_u32(&mut out, dims.z as u32);
-    put_u16(&mut out, q_max as u16);
-    put_u16(&mut out, 0);
-    out.push(LANES as u8);
-    out.push(0);
+    out.push(q_max);
     put_f64(&mut out, options.offset_adu);
     put_f64(&mut out, options.gain_e_per_adu);
     put_f64(&mut out, options.noise_step);
@@ -239,10 +235,7 @@ pub fn compress_u16_with_stats(
     put_u32(&mut out, dims.x as u32);
     put_u32(&mut out, dims.y as u32);
     put_u32(&mut out, dims.z as u32);
-    put_u16(&mut out, q_max as u16);
-    put_u16(&mut out, r_max);
-    out.push(LANES as u8);
-    out.push(0);
+    out.push(q_max);
     put_u32(&mut out, q_model_blob.len() as u32);
     put_u32(&mut out, r_model_blob.len() as u32);
     out.extend_from_slice(&q_model_blob);

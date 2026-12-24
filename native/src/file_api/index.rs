@@ -295,13 +295,13 @@ pub(super) fn open_index(
     let lossy_mode =
         &magic == MAGIC_LOSSY || &magic == MAGIC_ND_LOSSY || &magic == STREAM_MAGIC_LOSSY;
     // Ordinary opens need dimensions only. For inspection read through the
-    // block count but stop before models, checksums and pixel records.
+    // model lengths but stop before models, checksums and pixel records.
     let size = if summary.is_none() {
         PAYLOAD_HEADER_BYTES as usize
     } else if lossy_mode {
-        54
+        49
     } else {
-        34
+        29
     };
     if let Some(info) = &mut summary {
         info.magic = magic;
@@ -334,7 +334,7 @@ pub(super) fn open_index(
             if len < size as u64 {
                 return Err("truncated Radelta volume header".into());
             }
-            let header = index_prefix::<54>(&mut file, 0, size).map_err(|e| e.to_string())?;
+            let header = index_prefix::<49>(&mut file, 0, size).map_err(|e| e.to_string())?;
             info.observe(&header[..size], len)?;
         }
         let lossy = &magic == MAGIC_LOSSY;
@@ -392,7 +392,7 @@ pub(super) fn open_index(
             .map_err(|_| "cannot allocate Radelta volume index")?;
         for _ in 0..nvol {
             let prefix =
-                index_prefix::<62>(&mut file, cursor, 8 + size).map_err(|e| e.to_string())?;
+                index_prefix::<57>(&mut file, cursor, 8 + size).map_err(|e| e.to_string())?;
             let mut rd = Reader::new(&prefix);
             let slen = rd.u64().map_err(|e| e.to_string())?;
             let off = cursor
@@ -481,7 +481,7 @@ pub(super) fn open_index(
             .map_err(|_| "cannot allocate Radelta chunk index")?;
         for index in 0..nchunks_usize {
             let prefix =
-                index_prefix::<78>(&mut file, cursor, 24 + size).map_err(|e| e.to_string())?;
+                index_prefix::<73>(&mut file, cursor, 24 + size).map_err(|e| e.to_string())?;
             let mut rd = Reader::new(&prefix);
             let t = rd.u32().map_err(|e| e.to_string())? as usize;
             let c = rd.u32().map_err(|e| e.to_string())? as usize;
