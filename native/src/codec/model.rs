@@ -360,7 +360,7 @@ fn reference_normalize_row(counts: &[u64], target: usize) -> Result<Vec<u16>> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::block::{packed_q_decode_table, packed_r_decode_table, PACKED_INVALID};
+    use super::super::block::{packed_decode_table, PACKED_INVALID};
     use super::*;
 
     #[test]
@@ -385,8 +385,8 @@ mod tests {
             assert_eq!(decoded.cum, model.cum);
             assert_eq!(decoded.contexts, contexts);
             assert_eq!(decoded.alphabet, alphabet);
-            let table = packed_r_decode_table(&decoded).unwrap();
-            assert_eq!(table, packed_r_decode_table(&model).unwrap());
+            let table = packed_decode_table(&decoded);
+            assert_eq!(table, packed_decode_table(&model));
             for ctx in [0, 129, 259] {
                 for sym in 0..alphabet {
                     let i = ctx * alphabet + sym;
@@ -473,10 +473,7 @@ mod tests {
         assert_eq!(decoded.cum, model.cum);
         assert!(decoded.encode.is_empty());
         assert!(decoded.encode_symbol(0, 0).is_err());
-        assert_eq!(
-            packed_q_decode_table(&decoded).unwrap(),
-            packed_q_decode_table(&model).unwrap()
-        );
+        assert_eq!(packed_decode_table(&decoded), packed_decode_table(&model));
     }
 
     #[test]

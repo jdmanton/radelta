@@ -124,10 +124,10 @@ fn zero_q_neighborhood<const N: usize>(q: &[u8], i: usize, width: usize) -> bool
 }
 
 #[inline(always)]
-fn renormalize_q(mut x: u32, bytes: &[u8], pos: &mut usize) -> Result<u32> {
+fn renormalize(mut x: u32, bytes: &[u8], pos: &mut usize) -> Result<u32> {
     while x < RANS_L {
         if *pos == 0 {
-            return Err(RadeltaError("truncated q rANS byte stack".into()));
+            return Err(RadeltaError("truncated rANS byte stack".into()));
         }
         *pos -= 1;
         x = (x << 8) | bytes[*pos] as u32;
@@ -143,10 +143,9 @@ fn renormalize_q(mut x: u32, bytes: &[u8], pos: &mut usize) -> Result<u32> {
 // lets the allocator leave unused context pages zero-backed on sparse models.
 pub(super) const PACKED_INVALID: u32 = 0;
 
-pub(super) fn packed_q_decode_table(model: &StaticModel) -> Result<Vec<u32>> {
-    if model.alphabet > 256 {
-        return Err(RadeltaError("packed q decoder requires q<=255".into()));
-    }
+// Both streams use symbol bits 0..8, frequency bits 9..18 and
+// cumulative frequency bits 19..27. StaticModel validates the dimensions.
+pub(super) fn packed_decode_table(model: &StaticModel) -> Vec<u32> {
     let mut table = vec![PACKED_INVALID; model.contexts * TOTAL];
     for &ctx in &model.active_contexts {
         let base = ctx * TOTAL;
@@ -157,40 +156,15 @@ pub(super) fn packed_q_decode_table(model: &StaticModel) -> Result<Vec<u32>> {
                 continue;
             }
             let cum = model.cum[mi] as u32;
-            // q: sym[7:0], freq[19:8] (12 bits), cum[30:20] (11 bits)
             table[base + cum as usize..base + (cum + freq) as usize]
-                .fill((s as u32) | (freq << 8) | (cum << 20));
+                .fill((s as u32) | (freq << 9) | (cum << 19));
         }
     }
-    Ok(table)
-}
-
-pub(super) fn packed_r_decode_table(model: &StaticModel) -> Result<Vec<u32>> {
-    if model.alphabet > 512 {
-        return Err(RadeltaError(
-            "packed residual decoder requires r<=511".into(),
-        ));
-    }
-    let mut table = vec![PACKED_INVALID; model.contexts * TOTAL];
-    for &ctx in &model.active_contexts {
-        let base = ctx * TOTAL;
-        for s in 0..model.alphabet {
-            let mi = ctx * model.alphabet + s;
-            let freq = model.freq[mi] as u32;
-            if freq == 0 {
-                continue;
-            }
-            let cum = model.cum[mi] as u32;
-            // r: sym[8:0], freq[20:9] (12 bits), cum[31:21] (11 bits)
-            table[base + cum as usize..base + (cum + freq) as usize]
-                .fill((s as u32) | (freq << 9) | (cum << 21));
-        }
-    }
-    Ok(table)
+    table
 }
 
 #[inline(always)]
-fn rans_decode_packed_q(
+fn rans_decode_packed(
     state: &mut u32,
     bytes: &[u8],
     pos: &mut usize,
@@ -201,42 +175,13 @@ fn rans_decode_packed_q(
     let slot = (*state & mask) as usize;
     let entry = table[ctx * TOTAL + slot];
     if entry == PACKED_INVALID {
-        return Err(RadeltaError("invalid packed q rANS slot".into()));
-    }
-    let sym = (entry & 0xff) as usize;
-    let freq = (entry >> 8) & 0xfff;
-    let cum = (entry >> 20) & 0x7ff;
-    let x = freq * (*state >> SCALE_BITS) + (slot as u32 - cum);
-    *state = renormalize_q(x, bytes, pos)?;
-    Ok(sym)
-}
-
-#[inline(always)]
-fn rans_decode_packed_r(
-    state: &mut u32,
-    bytes: &[u8],
-    pos: &mut usize,
-    table: &[u32],
-    ctx: usize,
-) -> Result<usize> {
-    let mask = (1u32 << SCALE_BITS) - 1;
-    let slot = (*state & mask) as usize;
-    let entry = table[ctx * TOTAL + slot];
-    if entry == PACKED_INVALID {
-        return Err(RadeltaError("invalid packed residual rANS slot".into()));
+        return Err(RadeltaError("invalid packed rANS slot".into()));
     }
     let sym = (entry & 0x1ff) as usize;
-    let freq = (entry >> 9) & 0xfff;
-    let cum = (entry >> 21) & 0x7ff;
-    let mut x = freq * (*state >> SCALE_BITS) + (slot as u32 - cum);
-    while x < RANS_L {
-        if *pos == 0 {
-            return Err(RadeltaError("truncated residual rANS byte stack".into()));
-        }
-        *pos -= 1;
-        x = (x << 8) | bytes[*pos] as u32;
-    }
-    *state = x;
+    let freq = (entry >> 9) & 0x3ff;
+    let cum = entry >> 19;
+    let x = freq * (*state >> SCALE_BITS) + (slot as u32 - cum);
+    *state = renormalize(x, bytes, pos)?;
     Ok(sym)
 }
 
@@ -255,7 +200,7 @@ fn decode_q_packed_one(
     table: &[u32],
 ) -> Result<()> {
     let ctx = q_context(out, i, width, y, x, q_alphabet);
-    let sym = rans_decode_packed_q(state, bytes, pos, table, ctx)?;
+    let sym = rans_decode_packed(state, bytes, pos, table, ctx)?;
     if sym >= q_alphabet {
         return Err(RadeltaError("decoded packed q symbol out of range".into()));
     }
@@ -278,7 +223,7 @@ fn decode_r_packed_one(
     if qs == 0 && *state >= RANS_L && table[0] == (TOTAL as u32) << 9 {
         return Ok(());
     }
-    let r = rans_decode_packed_r(state, bytes, pos, table, qs)?;
+    let r = rans_decode_packed(state, bytes, pos, table, qs)?;
     let qq = qs as u32;
     let reconstructed = qq * qq + r as u32;
     if reconstructed > u16::MAX as u32 {
@@ -456,8 +401,8 @@ pub(super) fn decode_q_block_into_packed(
     let mut q_states = block.q_states;
     let mut q_pos = block.q_bytes.len();
     let entry = tables.q[0];
-    let zero_freq = if entry & 0xff == 0 {
-        (entry >> 8) & 0xfff
+    let zero_freq = if entry & 0x1ff == 0 {
+        (entry >> 9) & 0x3ff
     } else {
         0
     };
@@ -501,7 +446,7 @@ pub(super) fn decode_q_block_into_packed(
                 for state in &mut q_states {
                     let slot = *state & ((1 << SCALE_BITS) - 1);
                     let value = zero_freq * (*state >> SCALE_BITS) + slot;
-                    *state = renormalize_q(value, block.q_bytes, &mut q_pos)?;
+                    *state = renormalize(value, block.q_bytes, &mut q_pos)?;
                 }
                 out[i..i + 4].fill(0);
                 x += 4;
@@ -577,7 +522,7 @@ pub(super) fn decode_q_block_into_packed(
     }
     if q_pos != 0 {
         return Err(RadeltaError(format!(
-            "packed q rANS stack has {q_pos} unread bytes"
+            "packed rANS stack has {q_pos} unread bytes"
         )));
     }
 
@@ -901,8 +846,8 @@ mod tests {
                 assert_eq!(fast.q, q_only);
                 let qm = StaticModel::from_counts(&fast.q, contexts, alphabet).unwrap();
                 let rm = StaticModel::from_counts(&fast.r, alphabet, r_alphabet).unwrap();
-                let qt = packed_q_decode_table(&qm).unwrap();
-                let rt = packed_r_decode_table(&rm).unwrap();
+                let qt = packed_decode_table(&qm);
+                let rt = packed_decode_table(&rm);
                 let tables = PackedDecodeTables { q: &qt, r: &rt };
                 for block in 0..z {
                     let encoded =
@@ -949,6 +894,29 @@ mod tests {
                         .is_err());
                     }
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn packed_decoder_handles_extreme_intervals() {
+        for symbol in [255, 510] {
+            let alphabet = symbol + 1;
+            for freq in 1..=TOTAL {
+                let mut counts = vec![0; alphabet];
+                counts[0] = (TOTAL - freq) as u64;
+                counts[symbol] = freq as u64;
+                let model = StaticModel::from_counts(&counts, 1, alphabet).unwrap();
+                let table = packed_decode_table(&model);
+                let mut state = RANS_L;
+                let mut bytes = Vec::new();
+                let entry = model.encode_symbol(0, symbol).unwrap();
+                rans_encode_prepared(&mut state, &mut bytes, entry);
+                let mut pos = bytes.len();
+                let result = rans_decode_packed(&mut state, &bytes, &mut pos, &table, 0);
+                assert_eq!(result.unwrap(), symbol);
+                assert_eq!(pos, 0);
+                assert_eq!(state, RANS_L);
             }
         }
     }

@@ -1,8 +1,8 @@
 //! Validated single-volume parsing and decoding.
 
 use super::block::{
-    decode_block_into_packed, decode_q_block_into_packed, packed_q_decode_table,
-    packed_r_decode_table, BorrowedEncodedBlock, PackedDecodeTables,
+    decode_block_into_packed, decode_q_block_into_packed, packed_decode_table, BorrowedEncodedBlock,
+    PackedDecodeTables,
 };
 use super::context::q_context_count;
 use super::model::{StaticModel, MAX_Q_ALPHABET};
@@ -211,14 +211,12 @@ fn decode_lossless_stream_into(stream: &ParsedLosslessStream<'_>, out: &mut [u16
     let q_table = stream
         .q_model
         .as_ref()
-        .map(packed_q_decode_table)
-        .transpose()?
+        .map(packed_decode_table)
         .unwrap_or_default();
     let r_table = stream
         .r_model
         .as_ref()
-        .map(packed_r_decode_table)
-        .transpose()?
+        .map(packed_decode_table)
         .unwrap_or_default();
     let tables = PackedDecodeTables {
         q: &q_table,
@@ -428,8 +426,7 @@ fn decode_lossy_stream_into(stream: &ParsedLossyStream<'_>, out: &mut [u16]) -> 
     let q_table = stream
         .q_model
         .as_ref()
-        .map(packed_q_decode_table)
-        .transpose()?
+        .map(packed_decode_table)
         .unwrap_or_default();
     let tables = PackedDecodeTables {
         q: &q_table,
@@ -638,8 +635,8 @@ mod tests {
         let vector = include_bytes!("../../tests/fixtures/rdl1_rans_v1.rdlt");
         let stream = parse_lossless_stream(vector).unwrap();
         let expected = decompress_u16(vector).unwrap().0;
-        let qt = packed_q_decode_table(stream.q_model.as_ref().unwrap()).unwrap();
-        let rt = packed_r_decode_table(stream.r_model.as_ref().unwrap()).unwrap();
+        let qt = packed_decode_table(stream.q_model.as_ref().unwrap());
+        let rt = packed_decode_table(stream.r_model.as_ref().unwrap());
         let tables = PackedDecodeTables { q: &qt, r: &rt };
         let plane = stream.dims.x * stream.dims.y;
         let mut pixels = vec![0; plane];

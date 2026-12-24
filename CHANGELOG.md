@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.13.1
+
+- Share one packed rANS table layout and decoder between q and r.
+  The encoded format and public interfaces are unchanged from 0.13.0.
+
 ## 0.13.0
 
 ### Breaking changes
@@ -21,7 +26,7 @@
   structure contains only the three calibration doubles.
 - The stream, HDF5 parameter and Zarr configuration versions remain at 1.
   Files written by 0.11.0 and earlier require their matching reader.
-  See the [migration notes](README.md#upgrading-to-0130).
+  See the [migration notes](README.md#upgrading-to-0131).
 
 ### Performance
 
@@ -49,7 +54,7 @@
 - The new bitstream, HDF5 filter parameters and Zarr codec configuration
   start at version 1. Older layouts that also carry version 1 are incompatible.
   Export existing data with the matching old reader before upgrading, or
-  re-encode from the original pixels. See the [migration notes](README.md#upgrading-to-0130).
+  re-encode from the original pixels. See the [migration notes](README.md#upgrading-to-0131).
 
 ### Command-line tools
 
