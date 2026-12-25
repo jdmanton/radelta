@@ -91,6 +91,7 @@ jobs:
         with:
           distribution: corretto
           java-version: '17'
+          cache: maven
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.98.0
